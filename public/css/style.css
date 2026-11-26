@@ -1,20 +1,25 @@
 @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap');
 
 /* Fundo de pontinhos animados (particulas.js) nas telas de login/cadastro/conta:
+   cobre a página inteira (não só a parte visível, então o print de página inteira sai certo),
    fica atrás do formulário e não captura cliques. */
 #particles-js {
-    position: fixed;
+    position: absolute;
     inset: 0;
     z-index: 0;
+    overflow: hidden;
     pointer-events: none;
 }
 
 body {
-    height: 100vh;
+    min-height: 100vh;
     margin: 0;
-    background: linear-gradient(135deg, #0A192F 0%, #0052cc 100%);
+    /* O mesmo degradê na primeira tela; em páginas compridas ele vai e volta suave,
+       sem emenda ao rolar e sem faixas no print de página inteira. */
+    background: repeating-linear-gradient(135deg, #0A192F 0, #0052cc calc((100vw + 100vh) * 0.7071), #0A192F calc((100vw + 100vh) * 1.4142));
     font-family: 'Montserrat', sans-serif;
     position: relative;
+    display: flow-root;
 }
 
 .centralize {

@@ -21,7 +21,14 @@ test('telas de login/cadastro usam pontinhos claros sobre o degradê', () => {
     for (const p of ['login.html', 'index.html', 'register.html', 'recover_password.html', 'reset_password.html']) {
         assert.match(ler(p), /data-fundo="gradiente"/, p);
     }
-    assert.match(fs.readFileSync(path.join(pub, 'css/style.css'), 'utf8'), /#particles-js\s*\{[^}]*position:\s*fixed/);
+    // O fundo cobre a página inteira: sem emenda no degradê ao rolar e no print de página inteira.
+    const css = fs.readFileSync(path.join(pub, 'css/style.css'), 'utf8');
+    assert.match(css, /#particles-js\s*\{[^}]*position:\s*absolute/);
+    const body = css.match(/(?:^|\n)body\s*\{([^}]*)\}/)[1];
+    assert.match(body, /min-height:\s*100vh/);
+    assert.doesNotMatch(body, /(^|[^-])height:\s*100vh/, 'body com altura fixa repete o degradê em faixas');
+    assert.match(body, /repeating-linear-gradient\(135deg/);
+    assert.doesNotMatch(fs.readFileSync(path.join(pub, 'css/recursos.css'), 'utf8'), /pagina-conheca[^}]*background-attachment:\s*fixed/);
 });
 
 test('telas logadas têm navbar, sidebar e menu que empurra o conteúdo', () => {
@@ -47,6 +54,15 @@ test('só particulas.js inicia as partículas (sem cópias locais)', () => {
         if (f === 'particulas.js') continue;
         assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), /function iniciarParticulas|particlesJS\(/, f);
     }
+});
+
+test('particulas.js desenha sozinho (funciona offline) e acompanha zoom e tamanho da tela', () => {
+    const js = fs.readFileSync(path.join(pub, 'js/general/particulas.js'), 'utf8');
+    assert.doesNotMatch(js, /https?:\/\//, 'não carrega biblioteca de fora');
+    assert.match(js, /devicePixelRatio/);
+    assert.match(js, /ResizeObserver/);
+    assert.match(js, /window\.iniciarParticulas\s*=/);
+    assert.match(js, /className = 'particulas'/, 'o CSS de acessibilidade esconde canvas.particulas');
 });
 
 test('o professor não usa o painel de ADMIN e o admin não cai numa tela que a API recusa', () => {

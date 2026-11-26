@@ -274,7 +274,7 @@
 .conheca-isca { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .conheca-ok { display: flex; gap: 10px; align-items: center; padding: 14px 16px; border-radius: 8px; background: #e7f6ec; color: #145c2e; font-weight: 600; }
 [data-theme="dark"] .conheca h1, [data-theme="dark"] .conheca h2, [data-theme="dark"] .conheca-faq summary { color: inherit; }
-body.pagina-conheca { height: auto; min-height: 100vh; background-attachment: fixed; overflow-x: hidden; }
+body.pagina-conheca { height: auto; min-height: 100vh; overflow-x: hidden; }
 .conheca form { all: unset; display: block; }
 .conheca form::before { content: none; display: none; }
 .conheca-acoes a.btn-importar { color: #fff; }
