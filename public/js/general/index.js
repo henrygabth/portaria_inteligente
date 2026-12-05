@@ -161,7 +161,7 @@ function abrirDialogo(html, rotulo) {
     return fundo;
 }
 
-// 2ª etapa (secretaria/administração): código de 6 números enviado por e-mail.
+// 2ª etapa (responsáveis, secretaria, administração e portaria): código de 6 números enviado por e-mail.
 function pedirCodigo(dados) {
     const fundo = abrirDialogo(`
         <button type="button" class="modal-recurso-fechar" aria-label="Cancelar e voltar">&times;</button>

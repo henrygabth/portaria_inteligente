@@ -49,3 +49,16 @@ test('portaria: bloqueia consulta direta ao histórico pendente e por solicitant
     await ctl.buscarPorSolicitante({usuario:{tipo_usuario:'PORTARIA',id_usuario:8},params:{id:'8'}},solicitante);
     assert.equal(solicitante.code,403);
 });
+
+// "Não é este aluno": o pedido sai da lista da portaria e só volta depois de a secretaria aprovar de novo.
+test('identidade que não confere devolve o pedido para a secretaria', () => {
+    const fs = require('node:fs'), path = require('node:path');
+    const ler = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+    const ctl = ler('controller/auditoriaController.js');
+    assert.match(ctl, /atualizarStatus\(pedido_id, 'PENDENTE'/);
+    assert.match(ler('model/pedidosModel.js'), /PENDENTE: 'APROVADA'/);
+    const js = ler('public/js/general/portaria.js');
+    const trecho = js.slice(js.indexOf("if (resposta === 'nao')"), js.indexOf("if (resposta !== 'sim')"));
+    assert.match(trecho, /await fetch\(`\$\{API_URL\}\/auditoria\/identificacao`/);
+    assert.match(trecho, /carregarSaidas\(\)/);
+});

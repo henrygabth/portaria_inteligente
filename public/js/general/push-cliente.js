@@ -32,7 +32,19 @@
         catch (_) { return 'inativo'; }
     }
 
-    async function ativar() {
+    // Quem desligou os avisos no perfil não é religado sozinho.
+    const DESLIGADO = 'pi-push-desligado';
+    const desligadoPeloUsuario = () => { try { return localStorage.getItem(DESLIGADO) === '1'; } catch (_) { return false; } };
+    const marcarDesligado = sim => { try { sim ? localStorage.setItem(DESLIGADO, '1') : localStorage.removeItem(DESLIGADO); } catch (_) {} };
+
+    // Uma ativação por vez: o convite do login, o perfil e a sincronização não podem se atropelar
+    // (uma desfazendo a inscrição enquanto a outra confere o estado).
+    let emAndamento = null;
+    function ativar() {
+        if (!emAndamento) emAndamento = ativarAgora().finally(() => { emAndamento = null; });
+        return emAndamento;
+    }
+    async function ativarAgora() {
         if (!suportado()) throw new Error(ios && !instalado() ? 'No iPhone, instale o app na tela de início primeiro (Compartilhar → Adicionar à Tela de Início).' : 'Este navegador não recebe notificações.');
         const permissao = await Notification.requestPermission();
         if (permissao !== 'granted') throw new Error('Você não permitiu as notificações. Dá para liberar nas configurações do navegador.');
@@ -46,10 +58,14 @@
         }
         if (!inscricao) inscricao = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveBytes(chave) });
         const aparelho = (navigator.userAgentData && navigator.userAgentData.platform) || (navigator.platform || '').slice(0, 40);
-        return api('inscrever', { inscricao: inscricao.toJSON(), aparelho: `${aparelho}${instalado() ? ' (app)' : ''}` });
+        const r = await api('inscrever', { inscricao: inscricao.toJSON(), aparelho: `${aparelho}${instalado() ? ' (app)' : ''}` });
+        marcarDesligado(false);
+        return r;
     }
 
     async function desativar() {
+        marcarDesligado(true);
+        if (emAndamento) await emAndamento.catch(() => {});
         const reg = await navigator.serviceWorker.getRegistration('/');
         const inscricao = reg && await reg.pushManager.getSubscription();
         if (!inscricao) return { mensagem: 'As notificações já estavam desligadas.' };
@@ -59,18 +75,26 @@
     }
 
     // Mantém o servidor com a inscrição atual (o navegador pode trocá-la sozinho de tempos em tempos).
+    // Também completa a ativação quando o navegador já tem a permissão, mas o aparelho ainda não
+    // está inscrito (ex.: a pessoa permitiu as notificações em outro aviso do sistema).
     async function sincronizar() {
-        if (!token() || (await estado()) !== 'ativo') return;
+        if (!token()) return;
+        const st = await estado();
+        const permitido = st === 'inativo' && 'Notification' in window && Notification.permission === 'granted' && !desligadoPeloUsuario();
+        if (st !== 'ativo' && !permitido) return;
         try { await ativar(); } catch (_) { /* tenta de novo na próxima visita */ }
     }
+    let sincronizacao = null;
+    const sincronizado = () => (sincronizacao = sincronizacao || sincronizar());
 
     // Convite discreto, uma vez, para o responsável na tela inicial.
     async function convidar() {
         const usuario = (() => { try { return JSON.parse(localStorage.getItem('usuario') || '{}'); } catch (_) { return {}; } })();
         if (!/home\.html$|\/$/.test(location.pathname) || !['PAI', 'RESPONSAVEL'].includes(String(usuario.tipo_usuario || '').toUpperCase())) return;
         try { if (localStorage.getItem('pi-push-convite') === '1') return; } catch (_) { return; }
+        await sincronizado();
         const st = await estado();
-        if (st !== 'inativo') return;
+        if (st !== 'inativo' || desligadoPeloUsuario()) return;
         const el = document.createElement('div');
         el.className = 'pi-instalar pi-push-convite'; el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Ativar avisos no celular');
         el.innerHTML = '<span class="pi-push-icone" aria-hidden="true"><i class="fas fa-bell"></i></span><p><strong>Quer ser avisado no celular?</strong>Saiba na hora quando a saída for aprovada e quando seu filho sair ou voltar.</p>'
@@ -79,14 +103,21 @@
         el.addEventListener('click', async e => {
             if (e.target.closest('.pi-instalar-nao')) { try { localStorage.setItem('pi-push-convite', '1'); } catch (_) {} el.remove(); return; }
             if (!e.target.closest('.pi-instalar-sim')) return;
-            try { await ativar(); el.querySelector('p').innerHTML = '<strong>Pronto!</strong>Você vai receber os avisos neste aparelho.'; }
-            catch (err) { el.querySelector('p').innerHTML = '<strong>Não deu certo</strong>' + String(err.message).replace(/</g, '&lt;'); }
-            try { localStorage.setItem('pi-push-convite', '1'); } catch (_) {}
+            try {
+                await ativar();
+                el.querySelector('p').innerHTML = '<strong>Pronto!</strong>Você vai receber os avisos neste aparelho.';
+                try { localStorage.setItem('pi-push-convite', '1'); } catch (_) {}
+            } catch (err) {
+                // Não marca o convite como visto: dá para tentar de novo ou ativar em "Minha Conta".
+                el.querySelector('p').innerHTML = '<strong>Não deu certo</strong>' + String(err.message).replace(/</g, '&lt;') + ' Você também pode ativar em "Minha Conta".';
+            }
             el.querySelector('.pi-instalar-sim').remove();
             setTimeout(() => el.remove(), 6000);
         });
     }
 
-    window.PIPush = { estado, ativar, desativar, testar: () => api('testar', {}), suportado };
-    window.addEventListener('load', () => { if (!token()) return; sincronizar(); setTimeout(convidar, 1500); });
+    // estadoAtual: espera a sincronização terminar antes de responder (é o que o perfil mostra).
+    const estadoAtual = async () => { try { await sincronizado(); } catch (_) {} return estado(); };
+    window.PIPush = { estado, estadoAtual, ativar, desativar, testar: () => api('testar', {}), suportado };
+    window.addEventListener('load', () => { if (!token()) return; sincronizado(); setTimeout(convidar, 1500); });
 })();

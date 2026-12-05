@@ -94,11 +94,12 @@ async function enviarConvite({ nome, email, tipo, senha, quem, reenvio }) {
 }
 
 // ------------------------------------------------------------------ login em duas etapas
-// Secretaria, administração e portaria mexem com dados de todos os alunos: além da senha, recebem um
-// código de 6 números por e-mail. DOIS_FATORES=desligado no .env desativa (ex.: em testes).
+// Responsáveis, secretaria, administração e portaria: além da senha, recebem um código de 6 números
+// por e-mail (o responsável pede a saída do filho, a equipe mexe com dados de todos os alunos).
+// DOIS_FATORES=desligado no .env desativa (ex.: em testes).
 const doisFatores = require('../model/doisFatoresModel');
 const { VERSAO_TERMOS, precisaAceitar } = require('../utils/lgpd');
-const PAPEIS_2FA = (process.env.DOIS_FATORES_PAPEIS || 'SECRETARIA,ADMIN,PORTARIA,PORTEIRO').split(',').map(p => p.trim().toUpperCase()).filter(Boolean);
+const PAPEIS_2FA = (process.env.DOIS_FATORES_PAPEIS || 'PAI,RESPONSAVEL,SECRETARIA,ADMIN,PORTARIA,PORTEIRO').split(',').map(p => p.trim().toUpperCase()).filter(Boolean);
 const MINUTOS_CODIGO = 10;
 const DIAS_APARELHO = 30;
 const exige2fa = u => String(process.env.DOIS_FATORES || '').toLowerCase() !== 'desligado' && PAPEIS_2FA.includes(String(u.tipo_usuario || '').toUpperCase());

@@ -49,7 +49,7 @@
         const estado = caixa.querySelector('#pushEstado');
         const [ligar, testar, desligar] = ['#pushLigar', '#pushTestar', '#pushDesligar'].map(s => caixa.querySelector(s));
         const atualizar = async () => {
-            const st = window.PIPush ? await PIPush.estado() : 'indisponivel';
+            const st = window.PIPush ? await (PIPush.estadoAtual || PIPush.estado)() : 'indisponivel';
             const [titulo, texto] = TEXTO_PUSH[st] || TEXTO_PUSH.indisponivel;
             estado.className = `push-estado push-${st}`;
             estado.innerHTML = `<strong>${esc(titulo)}.</strong> ${esc(texto)}`;

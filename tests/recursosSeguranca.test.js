@@ -265,10 +265,15 @@ mock('model/usuariosModel.js', usuarios);
 const ctlU = require(path.join(raiz, 'controller/usuariosController.js'));
 const chamar = async (fn, body, usuario) => { const r = novoRes(); await fn({ body, usuario, headers: {}, ip: '127.0.0.1' }, r); return r; };
 
-test('2 etapas: secretaria recebe código por e-mail; família entra direto', async () => {
+test('2 etapas: secretaria e família recebem código por e-mail', async () => {
     const pai = await chamar(ctlU.login, { email: 'pai@familia.test', senha: 'Senha1234' });
-    assert.ok(pai.corpo.token);
-    assert.equal(pai.corpo.aceitarTermos, true); // LGPD: ainda não aceitou a versão atual
+    assert.equal(pai.corpo.doisFatores, true);
+    assert.equal(pai.corpo.token, undefined);
+    const codigoPai = codigos.at(-1);
+    const entrou = await chamar(ctlU.confirmarCodigo, { desafio: pai.corpo.desafio, codigo: codigoPai.codigo });
+    assert.ok(entrou.corpo.token);
+    assert.equal(entrou.corpo.redirecionarPara, 'home.html');
+    assert.equal(entrou.corpo.aceitarTermos, true); // LGPD: ainda não aceitou a versão atual
     const sec = await chamar(ctlU.login, { email: 'ivone@escola.test', senha: 'Senha1234' });
     assert.equal(sec.corpo.doisFatores, true);
     assert.equal(sec.corpo.token, undefined);

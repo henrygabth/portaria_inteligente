@@ -53,7 +53,15 @@ module.exports = {
             if (!Number.isInteger(pedido_id) || pedido_id <= 0) return res.status(400).json({ erro: 'Pedido inválido.' });
             const pedido = await require('../model/pedidosModel').buscarParaNotificacao(pedido_id);
             if (!pedido) return res.status(404).json({ erro: 'Pedido não encontrado.' });
-            const texto = `ATENÇÃO: na portaria, a pessoa que se apresentou para a saída de ${pedido.nome_aluno}${pedido.turma ? ` (${pedido.turma})` : ''} NÃO confere com a foto cadastrada. A saída não foi registrada.`;
+            // O pedido sai da lista da portaria e volta para a secretaria: só pode ser liberado
+            // depois que ela conferir e aprovar de novo.
+            const pedidosModel = require('../model/pedidosModel');
+            let voltou = false;
+            try {
+                voltou = await pedidosModel.atualizarStatus(pedido_id, 'PENDENTE', req.usuario.id_usuario,
+                    'Portaria: a pessoa não conferiu com a foto do aluno. Confira antes de aprovar de novo.');
+            } catch (e) { if (e.status !== 409) throw e; } // já tinha mudado de situação: só registra o alerta
+            const texto = `ATENÇÃO: na portaria, a pessoa que se apresentou para a saída de ${pedido.nome_aluno}${pedido.turma ? ` (${pedido.turma})` : ''} NÃO confere com a foto cadastrada. A saída não foi registrada${voltou ? ' e o pedido voltou para as solicitações pendentes da secretaria' : ''}.`;
             registrar(req, 'IDENTIFICACAO_NAO_CONFERE', { alvo_tipo: 'PEDIDO', alvo_id: pedido_id, descricao: texto });
             try {
                 const equipe = require('../model/chatEquipeModel');
@@ -62,7 +70,7 @@ module.exports = {
                 require('../utils/tempoReal').publicarParaPapeis(['SECRETARIA', 'ADMIN', 'PORTARIA', 'PORTEIRO'], 'equipe:mensagem', { mensagem });
                 require('../utils/push').enviarParaPapeis(['SECRETARIA', 'ADMIN'], { titulo: 'Portaria: aluno não confere', corpo: texto.slice(0, 160), url: '/secretaria.html?tela=tela-equipe', tag: `ident-${pedido_id}`, urgente: true });
             } catch (e) { console.error('[auditoria] aviso à secretaria:', e.message); }
-            res.status(201).json({ mensagem: 'Registrado. A secretaria foi avisada.' });
+            res.status(201).json({ mensagem: voltou ? 'Registrado. O pedido voltou para a secretaria conferir.' : 'Registrado. A secretaria foi avisada.', voltouParaSecretaria: voltou });
         } catch (err) { console.error('[auditoria] identificacao:', err.message); res.status(500).json({ erro: 'Não foi possível registrar.' }); }
     },
     _lerFiltros: lerFiltros, _csv: csv

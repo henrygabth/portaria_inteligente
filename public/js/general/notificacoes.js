@@ -132,6 +132,12 @@
 
     // ------------------------------------------------------------ avisos
     function pedirPermissao() {
+        // Com os avisos no celular disponíveis, o mesmo "Permitir" já deixa o aparelho inscrito:
+        // assim o perfil mostra "Ligados" e não pede a permissão de novo.
+        if (window.PIPush && 'Notification' in window && Notification.permission === 'default') {
+            PIPush.estado().then(st => { if (st === 'inativo') return PIPush.ativar(); }).catch(() => {}).then(() => desenharMenu());
+            return;
+        }
         if ('Notification' in window && Notification.permission === 'default') {
             try { Notification.requestPermission().then(desenharMenu).catch(() => {}); } catch (_) { /* navegador antigo */ }
         }

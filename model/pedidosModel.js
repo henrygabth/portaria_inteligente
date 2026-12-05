@@ -56,7 +56,9 @@ async function avisarTelas(pedido_id, status, tipoAviso) {
 async function atualizarStatus(pedido_id, statusNovo, usuario_id, observacao = null) {
     const transicoes = {
         APROVADA: 'PENDENTE', RECUSADA: 'PENDENTE',
-        EM_SAIDA: 'APROVADA', CONCLUIDA: 'EM_SAIDA', CANCELADA: 'APROVADA'
+        EM_SAIDA: 'APROVADA', CONCLUIDA: 'EM_SAIDA', CANCELADA: 'APROVADA',
+        // Portaria: a pessoa não confere com a foto -> o pedido volta para a secretaria conferir.
+        PENDENTE: 'APROVADA'
     };
     const anteriorEsperado = transicoes[statusNovo];
     if (!anteriorEsperado) throw new Error('Transição de status desconhecida.');

@@ -297,7 +297,7 @@ async function carregarPendentes() {
                     <td>${formatarHorario(pedido.hora_prevista_saida)}</td>
                     <td>${pedido.tipo === 'CASA' ? 'Não volta' : formatarHorario(pedido.hora_prevista_retorno)}</td>
                     <td>${esc(pedido.responsavel || '-')}</td>
-                    <td>${esc(pedido.motivo || '-')}</td>
+                    <td>${esc(pedido.motivo || '-')}${pedido.observacao ? `<br><strong class="erro-texto"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i> ${esc(pedido.observacao)}</strong>` : ''}</td>
                     <td>
                         <button class="btn-action btn-accept" onclick="decidir(${pedido.pedidos_saida_id}, 'aceitar')" aria-label="Aprovar a saída de ${esc(pedido.nome_aluno || 'aluno')}" title="Aprovar">
                             <i class="fas fa-check"></i>

@@ -195,12 +195,16 @@ async function liberarSaida(id, paraCasa = false) {
     const pedido = pedidosAprovados.get(Number(id)) || { pedidos_saida_id: id };
     const resposta = await confirmarIdentidade(pedido, paraCasa);
     if (resposta === 'nao') {
-        // Fica registrado na auditoria e a secretaria é avisada pelo chat interno.
-        fetch(`${API_URL}/auditoria/identificacao`, {
-            method: 'POST', headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ pedido_id: Number(id) })
-        }).catch(() => {});
-        PIDialogo.avisar('A saída NÃO foi registrada. A secretaria foi avisada para conferir a situação.', { tipo: 'erro', titulo: 'Saída bloqueada' });
+        // Fica registrado na auditoria, a secretaria é avisada e o pedido sai desta lista:
+        // ele volta para a secretaria e só pode ser liberado depois de aprovado de novo.
+        try {
+            await fetch(`${API_URL}/auditoria/identificacao`, {
+                method: 'POST', headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ pedido_id: Number(id) })
+            });
+        } catch (_) { /* sem conexão: a lista é recarregada abaixo de qualquer forma */ }
+        carregarSaidas();
+        PIDialogo.avisar('A saída NÃO foi registrada. O pedido voltou para a secretaria conferir e só poderá ser liberado depois de aprovado de novo.', { tipo: 'erro', titulo: 'Saída bloqueada' });
         return;
     }
     if (resposta !== 'sim') return;
