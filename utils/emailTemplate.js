@@ -1,5 +1,5 @@
 // utils/emailTemplate.js
-// Template único de e-mail, padronizado na identidade visual Azul SENAI
+// Template único de e-mail, padronizado na identidade visual azul do Portaria Inteligente
 
 const fs = require('fs');
 const path = require('path');
@@ -10,7 +10,7 @@ const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 // Imagens "data:" em base64 são bloqueadas pelo Gmail e deixavam o e-mail enorme.
 const LOGO_URL = 'cid:logo_portaria';
 
-// Paleta de cores padronizada no padrão Azul SENAI
+// Paleta de cores padronizada no azul do Portaria Inteligente
 const CORES = {
     azul: '#0052cc',
     azulEscuro: '#0A192F',
@@ -59,9 +59,9 @@ function montarEmailHtml({ titulo, saudacao, paragrafos = [], destaque, botao, c
 
                 <!-- Cabecalho Azul Escuro -->
                 <div style="background-color: ${CORES.azulEscuro}; padding: 22px 30px; text-align: center;">
-                    ${LOGO_URL ? `<img src="${LOGO_URL}" alt="SENAI" height="36" style="display: inline-block; vertical-align: middle; border-radius: 4px;">` : ''}
+                    ${LOGO_URL ? `<img src="${LOGO_URL}" alt="Portaria Inteligente" height="36" style="display: inline-block; vertical-align: middle; border-radius: 4px;">` : ''}
                     <span style="color: #ffffff; font-size: 16px; font-weight: 700; margin-left: 10px; vertical-align: middle; letter-spacing: 0.3px;">
-                        Controle de Saídas
+                        Portaria Inteligente
                     </span>
                 </div>
 
@@ -78,7 +78,7 @@ function montarEmailHtml({ titulo, saudacao, paragrafos = [], destaque, botao, c
 
                     <!-- Rodapé -->
                     <p style="color: #a0aec0; font-size: 12px; margin: 24px 0 0 0; border-top: 1px solid #edf2f7; padding-top: 16px;">
-                        ${rodape || 'Este é um e-mail automático do sistema de Controle de Saídas. Em caso de dúvidas, procure a secretaria da escola.'}
+                        ${rodape || 'Este é um e-mail automático do Portaria Inteligente. Em caso de dúvidas, procure a secretaria da escola.'}
                     </p>
                 </div>
             </div>

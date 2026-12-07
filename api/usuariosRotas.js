@@ -12,20 +12,23 @@ const UMA_HORA = 60 * 60 * 1000;
 const emailDoCorpo = req => (req.body && typeof req.body.email === 'string') ? req.body.email.trim() : '';
 
 // Rotas públicas (não exigem login), com limite de tentativas contra força bruta:
-//  - login: 8 tentativas por e-mail + IP e 40 por IP a cada 15 minutos;
+//  - login: 8 tentativas por e-mail + IP, 30 por e-mail somando todos os IPs (quem troca de IP
+//    não tenta sem limite) e 40 por IP, a cada 15 minutos;
 //  - recuperação: 5 pedidos por IP por hora (evita usar o sistema para mandar spam);
 //  - redefinição: 10 por IP por hora.
 rotas.post('/login',
     limitar({ nome: 'login-ip', max: 40, janelaMs: QUINZE_MIN }),
     limitar({ nome: 'login-email', max: 8, janelaMs: QUINZE_MIN, chave: emailDoCorpo,
         mensagem: 'Muitas tentativas de login para este e-mail. Aguarde 15 minutos ou use "Esqueci minha senha".' }),
+    limitar({ nome: 'login-email-total', max: 30, janelaMs: QUINZE_MIN, chave: emailDoCorpo, porIp: false,
+        mensagem: 'Muitas tentativas de login para este e-mail. Aguarde 15 minutos ou use "Esqueci minha senha".' }),
     usuariosController.login);
-// 2ª etapa do login (secretaria/admin): código de 6 números enviado por e-mail.
+// 2ª etapa do login (responsável, secretaria, admin e portaria; muda com DOIS_FATORES_PAPEIS): código de 6 números enviado por e-mail.
 rotas.post('/login/codigo', limitar({ nome: 'login-codigo', max: 20, janelaMs: QUINZE_MIN }), usuariosController.confirmarCodigo);
 rotas.post('/recuperar-senha', limitar({ nome: 'recuperar', max: 5, janelaMs: UMA_HORA }), usuariosController.solicitarRecuperacao);
 rotas.post('/redefinir-senha', limitar({ nome: 'redefinir', max: 10, janelaMs: UMA_HORA }), usuariosController.redefinirSenha);
 
-// Cadastro direto (self-service) fica restrito à própria equipe interna já logada,
+// Cadastro direto de usuário: só a secretaria/admin já logados usam (não é autocadastro),
 // evitando que qualquer pessoa de fora crie uma conta escolhendo o próprio papel.
 rotas.post('/cadastrar', auth, exigirPapel('SECRETARIA', 'ADMIN'), usuariosController.cadastrar);
 

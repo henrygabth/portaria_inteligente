@@ -120,7 +120,7 @@
     function campoDoCabecalho(titulo) {
         const t = semAcento(titulo);
         if (/^(nome|aluno|nome do aluno|nome completo|estudante)/.test(t)) return 'nome';
-        if (/(matricula|^ra$|registro)/.test(t)) return 'matricula';
+        if (/(matricula|^ra$|^rm$|^rm |registro)/.test(t)) return 'matricula';
         if (/(turma|sala|classe|serie)/.test(t)) return 'turma';
         if (/(nascimento|nasc|data)/.test(t)) return 'data_nascimento';
         return null;
@@ -351,21 +351,24 @@
         return { fundo, fechar };
     }
 
-    // Mostra a senha temporária (com botão de copiar) e se o convite foi por e-mail.
+    // Mostra se o convite foi por e-mail. A senha temporária só vem (e só aparece, com botão de
+    // copiar) quando o e-mail não pôde ser enviado.
     function mostrarSenhaTemporaria(r, titulo) {
+        const comSenha = !!r.senha_temporaria;
         const { fundo } = abrirModal(`
             <h2 id="eqResTitulo"><i class="fas ${r.email_enviado ? 'fa-circle-check' : 'fa-triangle-exclamation'}" aria-hidden="true"></i> ${esc(titulo)}</h2>
             <p class="tela-intro">${r.email_enviado
                 ? `O convite foi enviado para <strong>${esc(r.email)}</strong>. Se não chegar em alguns minutos, peça para olhar no spam/lixo eletrônico.`
                 : `<strong>O e-mail não foi enviado.</strong> Passe a senha abaixo para <strong>${esc(r.nome)}</strong> pessoalmente.`}</p>
-            <div class="equipe-senha">
+            ${comSenha ? `<div class="equipe-senha">
                 <span>Senha temporária</span>
                 <code id="eqSenha">${esc(r.senha_temporaria)}</code>
                 <button type="button" class="btn-filtro secundario" id="eqCopiar"><i class="fas fa-copy" aria-hidden="true"></i> Copiar</button>
-            </div>
-            <p class="tela-intro">No primeiro login, a pessoa recebe um código no e-mail, cria a própria senha e aceita a política de privacidade. Esta senha temporária deixa de valer depois disso.</p>
+            </div>` : ''}
+            <p class="tela-intro">${comSenha ? 'No primeiro login, a pessoa recebe um código no e-mail, cria a própria senha e aceita a política de privacidade. Esta senha temporária deixa de valer depois disso.'
+                : 'A senha temporária foi só para o e-mail da pessoa. No primeiro login, ela recebe um código no e-mail, cria a própria senha e aceita a política de privacidade.'}</p>
             <div class="importar-botoes"><button type="button" class="btn-importar" data-fechar>Pronto</button></div>`, 'eqResTitulo');
-        fundo.querySelector('#eqCopiar').addEventListener('click', async e => {
+        if (comSenha) fundo.querySelector('#eqCopiar').addEventListener('click', async e => {
             try { await navigator.clipboard.writeText(r.senha_temporaria); e.currentTarget.innerHTML = '<i class="fas fa-check" aria-hidden="true"></i> Copiada'; }
             catch (_) { const sel = window.getSelection(); const rg = document.createRange(); rg.selectNodeContents(fundo.querySelector('#eqSenha')); sel.removeAllRanges(); sel.addRange(rg); }
         });

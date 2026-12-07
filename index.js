@@ -47,6 +47,9 @@ app.get('/api/saude', (req, res) => { res.set('Cache-Control', 'no-store'); res.
 // Teto geral da API por IP (protege contra robôs e loops no navegador).
 app.use('/api', limitar({ nome: 'api', max: 600, janelaMs: 60 * 1000, mensagem: 'Muitas requisições. Aguarde alguns segundos.' }));
 
+// A antiga página de cadastro foi removida (o cadastro é feito pela secretaria): o endereço leva ao login.
+app.get('/register.html', (req, res) => res.redirect(301, '/login.html'));
+
 // Servir arquivos estáticos (HTML, CSS, JS, Imagens) a partir de /public
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -83,11 +86,6 @@ app.use('/api/contato', contatoRotas);
 
 // Rota da API que não existe: responde JSON (e não a página HTML de erro do Express).
 app.use('/api', (req, res) => res.status(404).json({ erro: 'Rota não encontrada.' }));
-
-// Rota raiz "/" - Abre a home.html no navegador
-app.get('/', (req, res) => {
-    res.sendFile(path.join(__dirname, 'public', 'home.html'));
-});
 
 // Erros não tratados: nunca devolve stack trace ou mensagem interna para o navegador.
 // eslint-disable-next-line no-unused-vars

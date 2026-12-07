@@ -59,12 +59,15 @@ if (faxina.unref) faxina.unref();
  * @param {number} op.max       requisições permitidas na janela
  * @param {number} op.janelaMs  tamanho da janela
  * @param {(req)=>string} [op.chave] parte extra da chave (ex.: e-mail digitado)
+ * @param {boolean} [op.porIp=true] false = conta só pela chave, somando todos os IPs
+ *        (sem valor na chave, esse limitador não se aplica)
  * @param {string} [op.mensagem]
  */
-function limitar({ nome, max, janelaMs, chave, mensagem }) {
+function limitar({ nome, max, janelaMs, chave, porIp = true, mensagem }) {
     return (req, res, next) => {
         const extra = chave ? String(chave(req) || '').toLowerCase().slice(0, 150) : '';
-        const id = `${nome}|${req.ip}|${extra}`;
+        if (!porIp && !extra) return next();
+        const id = `${nome}|${porIp ? req.ip : '*'}|${extra}`;
         const agora = Date.now();
         let b = baldes.get(id);
         if (!b || b.expira <= agora) { b = { contagem: 0, expira: agora + janelaMs }; baldes.set(id, b); }

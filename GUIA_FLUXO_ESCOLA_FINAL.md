@@ -2,8 +2,8 @@
 
 ## O que foi implementado
 
-### 1. Validação com a Ivone
-O arquivo `VALIDACAO_FLUXO_IVONE.md` contém o roteiro da conversa para validar o fluxo real da escola, tempos de tolerância e responsabilidades institucionais.
+### 1. Validação com a Helena
+O arquivo `VALIDACAO_FLUXO_ESCOLA.md` contém o roteiro da conversa para validar o fluxo real da escola, tempos de tolerância e responsabilidades institucionais.
 
 ### 2. Portaria sem poder de aprovação
 Aprovação e recusa continuam exclusivas de SECRETARIA/ADMIN no backend.

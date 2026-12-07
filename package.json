@@ -1,7 +1,7 @@
 {
   "name": "proj_liberacaoaluno",
   "version": "1.0.0",
-  "description": "> Projeto desenvolvido no **SENAI** para automatizar e controlar a saída de alunos, integrando a autorização dos responsáveis diretamente com a liberação na portaria — eliminando conferências manuais e aumentando a segurança escolar.",
+  "description": "Sistema para automatizar e controlar a saída de alunos, integrando a autorização dos responsáveis diretamente com a liberação na portaria — eliminando conferências manuais e aumentando a segurança escolar.",
   "main": "index.js",
   "scripts": {
     "test:email": "node testar_email.js",
@@ -25,7 +25,6 @@
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
-    "google-auth-library": "^11.0.2",
     "jsonwebtoken": "^9.0.3",
     "mysql2": "^3.24.2",
     "nodemailer": "^10.6.0"

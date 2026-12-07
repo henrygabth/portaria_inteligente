@@ -73,7 +73,8 @@ async function carregarMeusAlunos() {
             select.innerHTML = '';
 
             if (alunos.length === 0) {
-                select.innerHTML = '<option value="" disabled selected>Nenhum aluno vinculado à sua conta</option>';
+                // O servidor só devolve alunos ativos (aluno inativo não pode ter pedido novo).
+                select.innerHTML = '<option value="" disabled selected>Nenhum aluno ativo vinculado à sua conta</option>';
                 return;
             }
 
@@ -268,10 +269,9 @@ if (formConta) {
             novaSenha: document.getElementById('novaSenha').value
         };
 
-        if (!corpo.novaSenha) {
-            delete corpo.novaSenha;
-            delete corpo.senhaAtual;
-        }
+        // A senha atual confirma a troca de senha e também a troca de e-mail.
+        if (!corpo.novaSenha) delete corpo.novaSenha;
+        if (!corpo.senhaAtual) delete corpo.senhaAtual;
 
         try {
             const resp = await fetch(`${API_URL}/usuarios/conta`, {

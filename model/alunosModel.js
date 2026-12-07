@@ -2,6 +2,10 @@
 //alunos model
 const banco = require('../config/banco');
 
+// Compara nomes sem diferenciar acento, maiúsculas e espaços repetidos.
+const normalizarNome = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const mesmoNome = (a, b) => normalizarNome(a) === normalizarNome(b);
+
 const alunos = {
     cadastrar: async (nome, matricula, turma_id, data_nascimento, status, data_criacao) => {
         const sql = `
@@ -115,17 +119,44 @@ const alunos = {
         return resultado.affectedRows > 0;
     },
 
-    // Busca um aluno pelo nome + turma; se não existir, cria. Usado ao vincular um responsável.
-    buscarOuCriar: async (nome, turma_id) => {
-        const [existente] = await banco.query(
+    // RM informado na tela "Vincular Responsável": se já pertence a OUTRO aluno
+    // (nome diferente), devolve esse aluno para a tela avisar; senão, null.
+    conflitoDeMatricula: async (nome, matricula) => {
+        if (!matricula) return null;
+        const [linhas] = await banco.query("SELECT aluno_id, nome FROM alunos WHERE matricula = ? LIMIT 1", [matricula]);
+        if (!linhas.length) return null;
+        return mesmoNome(linhas[0].nome, nome) ? null : linhas[0];
+    },
+
+    // Busca um aluno pelo RM (matrícula) ou pelo nome + turma; se não existir, cria.
+    // Usado ao vincular um responsável. Sem RM, a matrícula é gerada (AUTO-...).
+    // conn: conexão da transação do "Vincular Responsável" (sem ela, usa o pool).
+    buscarOuCriar: async (nome, turma_id, matricula = null, conn = banco) => {
+        if (matricula) {
+            const [porRm] = await conn.query("SELECT aluno_id, nome FROM alunos WHERE matricula = ? LIMIT 1", [matricula]);
+            if (porRm.length > 0) {
+                if (!mesmoNome(porRm[0].nome, nome)) throw Object.assign(new Error(`O RM ${matricula} já pertence ao aluno ${porRm[0].nome}.`), { status: 409 });
+                return porRm[0].aluno_id;
+            }
+        }
+        const [existente] = await conn.query(
             "SELECT * FROM alunos WHERE nome = ? AND turma_id <=> ? LIMIT 1",
             [nome, turma_id]
         );
-        if (existente.length > 0) return existente[0].aluno_id;
+        if (existente.length > 0) {
+            const atual = String(existente[0].matricula || '');
+            // Aluno cadastrado antes sem RM (matrícula gerada): passa a usar o RM informado.
+            if (matricula && /^(AUTO|IMP)-/.test(atual)) {
+                await conn.query("UPDATE alunos SET matricula = ? WHERE aluno_id = ?", [matricula, existente[0].aluno_id]);
+                return existente[0].aluno_id;
+            }
+            // Mesmo nome e turma, mas com outro RM de verdade: é outro aluno (homônimo).
+            if (!matricula || !atual || atual.toLowerCase() === String(matricula).toLowerCase()) return existente[0].aluno_id;
+        }
 
-        const [resultado] = await banco.query(
+        const [resultado] = await conn.query(
             "INSERT INTO alunos (nome, matricula, turma_id, data_nascimento, status, data_criacao) VALUES (?, ?, ?, NULL, 'ATIVO', NOW())",
-            [nome, `AUTO-${Date.now()}`, turma_id]
+            [nome, matricula || `AUTO-${Date.now()}`, turma_id]
         );
         return resultado.insertId;
     }

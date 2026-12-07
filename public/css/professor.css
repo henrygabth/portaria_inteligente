@@ -1,7 +1,7 @@
 /* Reusa os estilos existentes de secretaria.css/home.css; somente complementos. */
 .filtros-professor {flex-wrap:wrap;gap:9px;margin:16px 0;display:flex;align-items:center}
 .filtros-professor .filter-select {max-width:220px;min-width:100px}
-.notificacao-contador {display:inline-block;min-width:20px;padding:2px 7px;border-radius:15px;background:var(--senai-red,#e52207);color:white;font-size:12px;text-align:center}
+.notificacao-contador {display:inline-block;min-width:20px;padding:2px 7px;border-radius:15px;background:var(--cor-alerta,#e52207);color:white;font-size:12px;text-align:center}
 .btn-professor {background:#0052cc;color:white;border:0;border-radius:6px;padding:9px 12px;font:inherit;font-size:13px}
 .btn-professor:hover{filter:brightness(.9)}
 .comunicado-novo {font-weight:650;background:rgba(0,82,204,.07)}

@@ -134,8 +134,10 @@ const SELECT_BASE = `
     LEFT JOIN usuarios usu ON p.usuario_id = usu.id_usuario
 `;
 
-// Buscar pedidos por status (Secretaria/Portaria)
-async function buscarPorStatus(status) {
+// Buscar pedidos por status (Secretaria/Portaria).
+// CONCLUIDA só cresce: vem apenas do período pedido (opcoes.data = um dia; opcoes.desde = daquele
+// dia em diante; sem nenhum dos dois = hoje), do mais recente para o mais antigo e com limite.
+async function buscarPorStatus(status, opcoes = {}) {
     let sql = SELECT_BASE;
     const params = [];
 
@@ -143,7 +145,16 @@ async function buscarPorStatus(status) {
         sql += ` WHERE p.status = ?`;
         params.push(status);
     }
-    sql += ` ORDER BY p.data_criacao ASC`;
+    if (status === 'CONCLUIDA') {
+        const momento = 'COALESCE(p.hora_retorno_real, p.hora_saida_real, p.data_criacao)';
+        if (opcoes.desde) { sql += ` AND DATE(${momento}) >= ?`; params.push(opcoes.desde); }
+        else if (opcoes.data) { sql += ` AND DATE(${momento}) = ?`; params.push(opcoes.data); }
+        else sql += ` AND DATE(${momento}) = CURDATE()`;
+        sql += ` ORDER BY ${momento} DESC LIMIT ?`;
+        params.push(Number(opcoes.limite) || 200);
+    } else {
+        sql += ` ORDER BY p.data_criacao ASC`;
+    }
 
     const [rows] = await db.query(sql, params);
     return rows;
@@ -289,6 +300,20 @@ async function marcarAlertaEnviado(pedido_id) {
     await db.query('UPDATE pedidos_saida SET alerta_atraso_enviado = 1 WHERE pedidos_saida_id = ?', [pedido_id]);
 }
 
+// Saídas de dias anteriores que continuam EM_SAIDA (o retorno não foi registrado). Não fecham
+// sozinhas: aparecem destacadas na portaria e a secretaria é avisada uma vez por dia (agendador).
+const SAIDA_DE_HOJE = 'DATE(COALESCE(hora_saida_real, hora_prevista_saida)) >= CURDATE()';
+async function listarSaidasAbertasAntigas(limite = 50) {
+    const [rows] = await db.query(`
+        SELECT p.pedidos_saida_id, p.nome_aluno, t.sala_turma AS turma, p.hora_saida_real, p.hora_prevista_saida
+          FROM pedidos_saida p
+          LEFT JOIN turmas t ON p.turma_id = t.id_turma
+         WHERE p.status = 'EM_SAIDA' AND DATE(COALESCE(p.hora_saida_real, p.hora_prevista_saida)) < CURDATE()
+         ORDER BY COALESCE(p.hora_saida_real, p.hora_prevista_saida) ASC
+         LIMIT ?`, [Number(limite) || 50]);
+    return rows;
+}
+
 // ==========================================
 // PAINEL DE ESTATÍSTICAS (dashboard)
 // ==========================================
@@ -310,14 +335,18 @@ async function obterEstatisticas(data) {
         `SELECT COUNT(*) AS total FROM pedidos_saida WHERE status = 'PENDENTE'`
     );
 
-    // 3) Quantos ainda não voltaram (em saída) e quantos disso estão atrasados
+    // 3) Quantos saíram HOJE e ainda não voltaram, e quantos disso estão atrasados. Saída de dia
+    //    anterior sem retorno registrado não é "fora da escola agora": conta à parte (abertosAntigos).
     const [[{ total: emSaida }]] = await db.query(
-        `SELECT COUNT(*) AS total FROM pedidos_saida WHERE status = 'EM_SAIDA'`
+        `SELECT COUNT(*) AS total FROM pedidos_saida WHERE status = 'EM_SAIDA' AND ${SAIDA_DE_HOJE}`
     );
     const [[{ total: atrasados }]] = await db.query(
         `SELECT COUNT(*) AS total FROM pedidos_saida
-         WHERE status = 'EM_SAIDA' AND hora_prevista_retorno IS NOT NULL
+         WHERE status = 'EM_SAIDA' AND ${SAIDA_DE_HOJE} AND hora_prevista_retorno IS NOT NULL
            AND NOW() > DATE_ADD(hora_prevista_retorno, INTERVAL 5 MINUTE)`
+    );
+    const [[{ total: abertosAntigos }]] = await db.query(
+        `SELECT COUNT(*) AS total FROM pedidos_saida WHERE status = 'EM_SAIDA' AND NOT (${SAIDA_DE_HOJE})`
     );
 
     // 4) Tempo médio de retorno (minutos) dos pedidos concluídos no dia
@@ -357,6 +386,7 @@ async function obterEstatisticas(data) {
         pendentes,
         emSaida,
         atrasados,
+        abertosAntigos,
         tempoMedioRetornoMin: media ? Math.round(media) : null,
         turmasRanking,
         horariosPico
@@ -367,6 +397,6 @@ module.exports = {
     cadastrar, atualizarStatus, buscarPorStatus, buscarPorSolicitante, buscarHistorico,
     buscarParaNotificacao, buscarDestinatariosPais, obterStatus, buscarAtrasadosParaAlerta, buscarAtrasados,
     buscarNaoRetornaramParaPais, marcarAvisoPaisEnviado, buscarHistoricoGeral,
-    marcarAlertaEnviado, obterEstatisticas, listarEmAtrasoParaProfessor
+    marcarAlertaEnviado, obterEstatisticas, listarEmAtrasoParaProfessor, listarSaidasAbertasAntigas
 };
 

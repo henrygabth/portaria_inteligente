@@ -9,18 +9,18 @@
     <link rel="apple-touch-icon" href="/img/icones/apple-touch-icon.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Portaria">
-    <script src="/js/general/acessibilidade.js"></script>
-    <script src="/js/general/dialogo.js"></script>
+    <script src="/js/general/acessibilidade.js?v=1"></script>
+    <script src="/js/general/dialogo.js?v=1"></script>
     <link rel="stylesheet" href="/css/acessibilidade.css?v=3">
     <script src="/js/general/pwa.js?v=2" defer></script>
     <title>Professor - Portaria Inteligente</title>
     <link rel="shortcut icon" href="./img/logo_pi.png" type="image/x-icon">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <link href="./css/global.css?v=4" rel="stylesheet">
+    <link href="./css/global.css?v=5" rel="stylesheet">
     <link href="./css/home.css?v=8" rel="stylesheet">
     <link href="./css/secretaria.css?v=5" rel="stylesheet">
-    <link href="./css/professor.css?v=4" rel="stylesheet">
-    <link href="./css/casa-chat.css?v=9" rel="stylesheet">
+    <link href="./css/professor.css?v=5" rel="stylesheet">
+    <link href="./css/casa-chat.css?v=11" rel="stylesheet">
     <link href="./css/tema-escuro.css?v=3" rel="stylesheet">
     <script src="./js/general/particulas.js?v=2"></script>
     <script src="./js/general/menu-lateral.js?v=1"></script>
@@ -35,6 +35,7 @@
     <aside class="sidebar" id="sidebar"><ul class="nav-links">
         <li><a href="#" onclick="mostrarTela('tela-painel')"><i class="fas fa-chalkboard-user"></i> Minhas Turmas</a></li>
         <li><a href="#" onclick="mostrarTela('tela-comunicados')"><i class="fas fa-bell"></i> Comunicados <span id="contadorMenu" class="notificacao-contador">0</span></a></li>
+        <li><a href="#" onclick="mostrarTela('tela-chat')"><i class="fas fa-comments"></i> Falar com a Secretaria <span id="contadorChatProf" class="notificacao-contador" style="display:none">0</span></a></li>
         <li><a href="conta.html"><i class="fas fa-user"></i> Minha Conta</a></li>
         <li><a href="#" onclick="logout()"><i class="fas fa-sign-out-alt"></i> Sair</a></li>
     </ul></aside>
@@ -85,10 +86,26 @@
                 <div class="filtros-professor"><button id="paginaAnterior" class="btn-professor" type="button">← Anterior</button><span id="numeroPagina">Página 1</span><button id="paginaProxima" class="btn-professor" type="button">Próxima →</button></div>
             </div>
         </section>
+        <section id="tela-chat" style="display:none;">
+            <h1>Falar com a Secretaria</h1>
+            <div class="card equipe-card">
+                <div class="equipe-topo">
+                    <span class="equipe-avatar"><i class="fas fa-comments"></i></span>
+                    <div><strong>Você ⇄ Secretaria</strong><small>Conversa direta com a secretaria da escola. Os responsáveis e os outros professores não veem estas mensagens.</small></div>
+                </div>
+                <div class="chat-mensagens equipe-mensagens" id="cpMensagens"><p class="chat-vazio">Carregando...</p></div>
+                <form class="chat-form" id="cpForm">
+                    <textarea id="cpTexto" maxlength="1000" placeholder="Escreva para a secretaria" aria-label="Mensagem para a secretaria"></textarea>
+                    <button type="submit" aria-label="Enviar mensagem" title="Enviar"><i class="fas fa-paper-plane"></i></button>
+                </form>
+                <div class="chat-erro" id="cpErro" role="alert"></div>
+            </div>
+        </section>
     </main>
-    <script src="./js/general/sessao.js?v=261114"></script>
-    <script src="./js/general/layout.js?v=261114"></script>
+    <script src="./js/general/sessao.js?v=261206"></script>
+    <script src="./js/general/layout.js?v=261206"></script>
     <script src="./js/general/tempo-real.js?v=1"></script>
-    <script src="./js/general/professor.js?v=7"></script>
+    <script src="./js/general/chat-professores.js?v=1"></script>
+    <script src="./js/general/professor.js?v=8"></script>
 </body>
 </html>

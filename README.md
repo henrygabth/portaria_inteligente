@@ -1,6 +1,6 @@
 # Sistema de Liberação de Alunos
 
-> Projeto desenvolvido no **SENAI** para organizar solicitações de saída no horário de almoço, aprovação pela secretaria, registro de saída/retorno pela portaria e acompanhamento pelos professores.
+> Sistema para organizar solicitações de saída no horário de almoço, aprovação pela secretaria, registro de saída/retorno pela portaria e acompanhamento pelos professores.
 
 ---
 
@@ -15,7 +15,7 @@ Atualmente, o controle de saída de alunos em muitas escolas ainda é feito de f
 4. A **Portaria não aprova nem recusa**: apenas registra a saída de um pedido já aprovado e, depois, o retorno do aluno.
 5. **Tudo o que acontece é comunicado por e-mail** a **responsáveis, secretaria, professores da turma e portaria**: saída, retorno no horário, retorno com atraso (+5 min), atraso sem retorno (+5 min) e não retorno (+15 min). Os envios passam por uma fila no banco (`alertas_email_envios`), um e-mail individual por pessoa, sem duplicar, e a rastreabilidade dos avisos de atraso fica registrada.
 
-> Os limites de 5 e 15 minutos são parâmetros operacionais adotados nesta versão e devem ser validados com a escola. Consulte `VALIDACAO_FLUXO_IVONE.md`.
+> Os limites de 5 e 15 minutos são parâmetros operacionais adotados nesta versão e devem ser validados com a escola. Consulte `VALIDACAO_FLUXO_ESCOLA.md`.
 
 ---
 
@@ -83,8 +83,7 @@ projeto-liberacao-aluno/
 │   ├── home.html
 │   ├── index.html
 │   ├── login.html
-│   ├── recover_password.html
-│   └── register.html
+│   └── recover_password.html
 │
 ├── index.js
 ├── package-lock.json
@@ -186,14 +185,13 @@ git commit -m "Adiciona nova funcionalidade X"
 ```
 
 ## 👥 Equipe
-Desenvolvido por alunos do **SENAI** — Curso de Desenvolvimento de Sistemas.
-E com apoio dos docentes: Douglas de Cassio Quinzani Gaspar e Renato de Mattos Onofre
+Desenvolvido pela equipe do Portaria Inteligente. Contato: portariainteligente950@gmail.com · Instagram @portariainteligente.br
 
 ---
 
 ## 📄 Licença
 
-Este projeto foi desenvolvido para fins educacionais no SENAI.
+Licença ISC (ver `package.json`).
 
 ---
 

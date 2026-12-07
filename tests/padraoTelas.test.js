@@ -18,7 +18,7 @@ test('toda tela carrega o particulas.js e nenhuma carrega a biblioteca direto', 
 });
 
 test('telas de login/cadastro usam pontinhos claros sobre o degradê', () => {
-    for (const p of ['login.html', 'index.html', 'register.html', 'recover_password.html', 'reset_password.html']) {
+    for (const p of ['login.html', 'index.html', 'recover_password.html', 'reset_password.html']) {
         assert.match(ler(p), /data-fundo="gradiente"/, p);
     }
     // O fundo cobre a página inteira: sem emenda no degradê ao rolar e no print de página inteira.

@@ -10,17 +10,17 @@
     <link rel="apple-touch-icon" href="/img/icones/apple-touch-icon.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Portaria">
-    <script src="/js/general/acessibilidade.js"></script>
-    <script src="/js/general/dialogo.js"></script>
+    <script src="/js/general/acessibilidade.js?v=1"></script>
+    <script src="/js/general/dialogo.js?v=1"></script>
     <link rel="stylesheet" href="/css/acessibilidade.css?v=3">
     <script src="/js/general/pwa.js?v=2" defer></script>
     <title>Portaria - Controle de Acesso</title>
     <link rel="shortcut icon" href="./img/logo_pi.png" type="image/x-icon">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <link href="./css/global.css?v=4" rel="stylesheet">
+    <link href="./css/global.css?v=5" rel="stylesheet">
     <link href="./css/home.css?v=8" rel="stylesheet">
     <link href="./css/portaria.css?v=9" rel="stylesheet">
-    <link href="./css/casa-chat.css?v=9" rel="stylesheet">
+    <link href="./css/casa-chat.css?v=11" rel="stylesheet">
     <link href="./css/foto-aluno.css?v=1" rel="stylesheet">
     <link href="./css/recursos.css?v=9" rel="stylesheet">
     <link href="./css/tema-escuro.css?v=3" rel="stylesheet">
@@ -78,7 +78,7 @@
         <section id="tela-inicio">
             <h1>Painel da Portaria</h1>
             <div class="card">
-                <h2 style="color: var(--senai-red); margin-bottom: 15px; font-size: 18px;">Controle de Liberação de Alunos</h2>
+                <h2 style="margin-bottom: 15px; font-size: 18px;">Controle de Liberação de Alunos</h2>
                 <p style="margin-bottom: 15px; line-height: 1.5;">
                     Este módulo é destinado aos agentes de portaria para conferir e registrar a movimentação dos alunos que
                     já possuem autorização da secretaria. A decisão de aprovar ou recusar não pertence à portaria.
@@ -91,6 +91,10 @@
                     <div class="status-box">
                         <i class="fas fa-walking"></i>
                         <span>Fora da Escola: <strong id="qtd-fora">0</strong></span>
+                    </div>
+                    <div class="status-box" id="box-abertas-antigas" style="display: none;">
+                        <i class="fas fa-triangle-exclamation"></i>
+                        <span>Abertas de dias anteriores: <strong id="qtd-abertas-antigas">0</strong></span>
                     </div>
                 </div>
             </div>
@@ -157,6 +161,7 @@
                 <div class="filter-area">
                     <label for="filtroPortaria" style="font-weight: 600; color: var(--dark-blue);">Período:</label>
                     <select id="filtroPortaria" class="filter-select">
+                        <option value="hoje" selected>Hoje</option>
                         <option value="todos">Todos</option>
                         <option value="semana">Esta Semana</option>
                         <option value="mes">Este Mês</option>
@@ -205,13 +210,13 @@
 
     </main>
 
-    <script src="./js/general/sessao.js?v=261114"></script>
+    <script src="./js/general/sessao.js?v=261206"></script>
     <script src="./js/general/push-cliente.js?v=2"></script>
     <script src="./js/general/foto-aluno.js?v=1"></script>
     <script src="./js/general/tempo-real.js?v=1"></script>
     <script src="./js/general/notificacoes.js?v=3"></script>
     <script src="./js/general/chat-equipe.js?v=1"></script>
-    <script src="./js/general/portaria.js?v=11"></script>
+    <script src="./js/general/portaria.js?v=13"></script>
 </body>
 
 </html>

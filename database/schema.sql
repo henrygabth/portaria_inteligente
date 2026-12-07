@@ -48,6 +48,20 @@ CREATE TABLE IF NOT EXISTS alunos (
 );
 
 -- --------------------------------------------------------
+-- responsaveis_alunos: vínculo entre o responsável (usuário PAI) e o aluno
+-- --------------------------------------------------------
+CREATE TABLE IF NOT EXISTS responsaveis_alunos (
+    id_vinculo   INT AUTO_INCREMENT PRIMARY KEY,
+    usuario_id   INT NOT NULL,        -- conta do responsável (tipo_usuario = 'PAI')
+    aluno_id     INT NOT NULL,        -- aluno vinculado
+    parentesco   VARCHAR(50),         -- ex: Pai, Mãe, Avó, Responsável legal
+    data_vinculo DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (usuario_id) REFERENCES usuarios(id_usuario) ON DELETE CASCADE,
+    FOREIGN KEY (aluno_id) REFERENCES alunos(aluno_id) ON DELETE CASCADE,
+    UNIQUE KEY vinculo_unico (usuario_id, aluno_id)
+);
+
+-- --------------------------------------------------------
 -- pedidos_recorrentes: molde de pedido repetido toda semana num dia fixo
 -- (precisa vir antes de pedidos_saida, que referencia esta tabela)
 -- --------------------------------------------------------
@@ -112,11 +126,15 @@ CREATE TABLE IF NOT EXISTS historico_pedidos (
 
 -- --------------------------------------------------------
 -- Dados iniciais de exemplo para testar o fluxo rapidamente
+-- (só insere a turma que ainda não existe: rodar de novo não duplica)
 -- --------------------------------------------------------
-INSERT INTO turmas (sala_turma, turno) VALUES
-    ('1º Termo Desenvolvimento de Sistemas A', 'Manhã'),
-    ('2º Termo Desenvolvimento de Sistemas B', 'Tarde')
-ON DUPLICATE KEY UPDATE sala_turma = VALUES(sala_turma);
+INSERT INTO turmas (sala_turma, turno)
+SELECT '1º Ano A', 'Manhã' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM turmas WHERE sala_turma = '1º Ano A');
+
+INSERT INTO turmas (sala_turma, turno)
+SELECT '2º Ano B', 'Tarde' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM turmas WHERE sala_turma = '2º Ano B');
 
 -- Módulos complementares: para novas instalações, aplicar também, nesta ordem:
 -- 1) database/migration_professores_up.sql
@@ -124,3 +142,4 @@ ON DUPLICATE KEY UPDATE sala_turma = VALUES(sala_turma);
 -- As migrations usam CREATE TABLE IF NOT EXISTS e preservam os dados existentes.
 -- 3) database/migration_seguranca_up.sql (versão do token: derruba sessões ao trocar a senha)
 -- 4) database/migration_notificacoes_equipe_up.sql (aviso por e-mail de mensagem não lida e chat secretaria <-> portaria)
+-- 5) database/migration_chat_professores_up.sql (chat professor <-> secretaria)

@@ -8,6 +8,7 @@ const { avisarTodos, retornouAtrasado } = require('../utils/alertasEmail');
 const ocorrenciasModel = require('../model/ocorrenciasModel');
 const { escaparHtml, idPositivo } = require('../utils/seguranca');
 const { registrar: auditar } = require('../utils/auditoria');
+const { ehHoje, diaMes } = require('../utils/formatadores');
 
 // Data/hora vinda do navegador ("2026-11-14T12:30" ou "2026-11-14 12:30[:00]").
 function dataHoraValida(valor) {
@@ -32,6 +33,9 @@ async function exigirStatus(res, pedido_id, esperado, mensagemErro) {
     }
     return true;
 }
+
+// Conflito: outra pessoa (ou outra aba) mudou o pedido ao mesmo tempo. Frase da seção 3 da especificação.
+const MSG_CONFLITO = 'O pedido mudou de situação. Atualize a lista.';
 
 // Monta o e-mail de aviso ao responsável quando um pedido é recusado ou cancelado
 function montarEmailNegativa({ nomeAluno, nomeResponsavel, motivo, quem }) {
@@ -88,7 +92,7 @@ const pedidosController = {
             if (hora_prevista_retorno) {
                 const retorno = dataHoraValida(hora_prevista_retorno);
                 if (!retorno) return res.status(400).json({ erro: "Horário de retorno inválido." });
-                if (retorno.getTime() - saida.getTime() > 12 * 60 * 60 * 1000) {
+                if (retorno.toDateString() !== saida.toDateString() || retorno.getTime() - saida.getTime() > 12 * 60 * 60 * 1000) {
                     return res.status(400).json({ erro: "O retorno deve ser no mesmo dia da saída." });
                 }
             }
@@ -118,6 +122,10 @@ const pedidosController = {
             if (!aluno) {
                 return res.status(404).json({ erro: "Aluno não encontrado." });
             }
+            // Aluno inativo (transferido, desligado...) não recebe pedido novo.
+            if (aluno.status && String(aluno.status).toUpperCase() !== 'ATIVO') {
+                return res.status(409).json({ erro: "Este aluno está inativo. Procure a secretaria da escola." });
+            }
 
             const pedido_id = await pedidos.cadastrar(
                 aluno_id, aluno.nome, aluno.turma_id, solicitante_id, hora_prevista_saida,
@@ -143,7 +151,7 @@ const pedidosController = {
             res.json({ mensagem: "Pedido aprovado com sucesso e enviado para a portaria" });
         } catch (error) {
             console.error('Erro ao aprovar pedido:', error);
-            res.status(error.status === 409 ? 409 : 500).json({ erro: "Erro ao aprovar pedido" });
+            res.status(error.status === 409 ? 409 : 500).json({ erro: error.status === 409 ? MSG_CONFLITO : "Erro ao aprovar pedido" });
         }
     },
 
@@ -163,7 +171,7 @@ const pedidosController = {
             if (!ok) return res.status(404).json({ erro: "Pedido não encontrado" });
             auditar(req, 'PEDIDO_RECUSADO', { alvo_tipo: 'PEDIDO', alvo_id: pedido_id, descricao: `Recusou o pedido #${pedido_id}. Motivo: ${observacao.trim()}` });
 
-            let emailEnviado = true;
+            let emailEnviado = false;
             try {
                 const dados = await pedidos.buscarParaNotificacao(pedido_id);
                 if (dados && dados.responsavel_email) {
@@ -174,6 +182,7 @@ const pedidosController = {
                         quem: 'SECRETARIA'
                     });
                     await enviarEmail({ to: dados.responsavel_email, subject, text, html, tag: 'pedido-negado', tentativas: 2 });
+                    emailEnviado = true;
                 }
             } catch (erroEmail) {
                 console.error('Erro ao enviar e-mail de recusa:', erroEmail);
@@ -187,7 +196,7 @@ const pedidosController = {
             });
         } catch (error) {
             console.error('Erro ao rejeitar pedido:', error);
-            res.status(error.status === 409 ? 409 : 500).json({ erro: "Erro ao rejeitar pedido" });
+            res.status(error.status === 409 ? 409 : 500).json({ erro: error.status === 409 ? MSG_CONFLITO : "Erro ao rejeitar pedido" });
         }
     },
 
@@ -197,6 +206,12 @@ const pedidosController = {
             const pedido_id = req.params.id;
             const usuario_id = req.usuario.id_usuario;
             if (!(await exigirStatus(res, pedido_id, 'APROVADA', "A portaria só pode registrar a saída de pedidos já aprovados pela secretaria e que ainda não saíram."))) return;
+            // Saída aprovada para outro dia não é liberada hoje. O pedido não expira sozinho:
+            // continua aprovado até a secretaria cancelar.
+            const previsto = await pedidos.buscarParaNotificacao(pedido_id);
+            if (previsto && !ehHoje(previsto.hora_prevista_saida)) {
+                return res.status(409).json({ erro: `Esta saída está marcada para ${diaMes(previsto.hora_prevista_saida)}, não para hoje. A portaria só registra saídas previstas para hoje. Fale com a secretaria.` });
+            }
             const ok = await pedidos.atualizarStatus(pedido_id, 'EM_SAIDA', usuario_id);
             if (!ok) return res.status(404).json({ erro: "Pedido não encontrado" });
             auditar(req, 'SAIDA_REGISTRADA', { alvo_tipo: 'PEDIDO', alvo_id: pedido_id, descricao: `Registrou a saída do pedido #${pedido_id} (identidade conferida pela foto)` });
@@ -211,7 +226,7 @@ const pedidosController = {
             res.json({ mensagem: "Saída registrada pela portaria. Responsáveis, secretaria, portaria e professores da turma serão avisados por e-mail. A autorização permanece vinculada à decisão da secretaria." });
         } catch (error) {
             console.error('Erro ao registrar saída:', error);
-            res.status(error.status === 409 ? 409 : 500).json({ erro: "Erro ao registrar saída" });
+            res.status(error.status === 409 ? 409 : 500).json({ erro: error.status === 409 ? MSG_CONFLITO : "Erro ao registrar saída" });
         }
     },
 
@@ -234,7 +249,7 @@ const pedidosController = {
             res.json({ mensagem: "Retorno do aluno registrado com sucesso! Responsáveis, secretaria, portaria e professores da turma serão avisados por e-mail." });
         } catch (error) {
             console.error('Erro ao registrar retorno do aluno:', error);
-            res.status(error.status === 409 ? 409 : 500).json({ erro: "Erro ao registrar retorno do aluno" });
+            res.status(error.status === 409 ? 409 : 500).json({ erro: error.status === 409 ? MSG_CONFLITO : "Erro ao registrar retorno do aluno" });
         }
     },
 
@@ -256,13 +271,14 @@ const pedidosController = {
                 return res.status(404).json({ erro: "Pedido não encontrado" });
             }
             if (statusAtual !== 'APROVADA') {
-                return res.status(400).json({ erro: "Só é possível cancelar pedidos aprovados que ainda não saíram." });
+                return res.status(409).json({ erro: "Só é possível cancelar pedidos aprovados que ainda não saíram." });
             }
 
-            await pedidos.atualizarStatus(pedido_id, 'CANCELADA', usuario_id, observacao);
+            const ok = await pedidos.atualizarStatus(pedido_id, 'CANCELADA', usuario_id, observacao);
+            if (!ok) return res.status(404).json({ erro: "Pedido não encontrado" });
             auditar(req, 'PEDIDO_CANCELADO', { alvo_tipo: 'PEDIDO', alvo_id: pedido_id, descricao: `Cancelou o pedido #${pedido_id}. Motivo: ${observacao.trim()}` });
 
-            let emailEnviado = true;
+            let emailEnviado = false;
             try {
                 const dados = await pedidos.buscarParaNotificacao(pedido_id);
                 if (dados && dados.responsavel_email) {
@@ -273,6 +289,7 @@ const pedidosController = {
                         quem: 'CANCELAMENTO'
                     });
                     await enviarEmail({ to: dados.responsavel_email, subject, text, html, tag: 'pedido-negado', tentativas: 2 });
+                    emailEnviado = true;
                 }
             } catch (erroEmail) {
                 console.error('Erro ao enviar e-mail de cancelamento:', erroEmail);
@@ -286,7 +303,7 @@ const pedidosController = {
             });
         } catch (error) {
             console.error('Erro ao cancelar pedido na secretaria:', error);
-            res.status(error.status === 409 ? 409 : 500).json({ erro: "Erro ao cancelar pedido" });
+            res.status(error.status === 409 ? 409 : 500).json({ erro: error.status === 409 ? MSG_CONFLITO : "Erro ao cancelar pedido" });
         }
     },
 
@@ -301,7 +318,22 @@ const pedidosController = {
             if (portaria && !permitidos.includes(status)) {
                 return res.status(403).json({ erro: 'A portaria só consulta saídas aprovadas, em andamento ou concluídas.' });
             }
-            const resultado = await pedidos.buscarPorStatus(status);
+            // Concluídas: só o período pedido (padrão: hoje) e no máximo `limite` linhas, para a tela
+            // não baixar o histórico inteiro a cada saída ou retorno.
+            const opcoes = {};
+            if (status === 'CONCLUIDA') {
+                const dia = v => {
+                    if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+                    const d = new Date(`${v}T12:00:00`); // confere dia/mês de verdade (31/02 não passa)
+                    return !Number.isNaN(d.getTime()) && d.getDate() === Number(v.slice(8)) ? v : null;
+                };
+                if (req.query.data !== undefined && !dia(req.query.data)) return res.status(400).json({ erro: 'Data inválida. Use AAAA-MM-DD.' });
+                if (req.query.desde !== undefined && !dia(req.query.desde)) return res.status(400).json({ erro: 'Data inválida. Use AAAA-MM-DD.' });
+                opcoes.data = dia(req.query.data);
+                opcoes.desde = dia(req.query.desde);
+                opcoes.limite = Math.min(Math.max(Number(req.query.limite) || 200, 1), 1000);
+            }
+            const resultado = await pedidos.buscarPorStatus(status, opcoes);
             res.json(resultado);
         } catch (error) {
             console.error('Erro ao buscar pedidos:', error);

@@ -197,14 +197,24 @@ async function liberarSaida(id, paraCasa = false) {
     if (resposta === 'nao') {
         // Fica registrado na auditoria, a secretaria é avisada e o pedido sai desta lista:
         // ele volta para a secretaria e só pode ser liberado depois de aprovado de novo.
+        // A mensagem segue a resposta do servidor (sem internet ou com erro, nada foi registrado).
+        let resultado;
         try {
-            await fetch(`${API_URL}/auditoria/identificacao`, {
+            const resp = await fetch(`${API_URL}/auditoria/identificacao`, {
                 method: 'POST', headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
                 body: JSON.stringify({ pedido_id: Number(id) })
             });
-        } catch (_) { /* sem conexão: a lista é recarregada abaixo de qualquer forma */ }
+            const corpo = await resp.json().catch(() => ({}));
+            resultado = resp.ok ? corpo : { falhou: true, erro: resp.status < 500 ? corpo.erro : '' };
+        } catch (_) { resultado = { falhou: true }; }
         carregarSaidas();
-        PIDialogo.avisar('A saída NÃO foi registrada. O pedido voltou para a secretaria conferir e só poderá ser liberado depois de aprovado de novo.', { tipo: 'erro', titulo: 'Saída bloqueada' });
+        if (resultado.falhou) {
+            PIDialogo.avisar(`Não foi possível registrar. ${resultado.erro || 'Tente de novo.'}`, { tipo: 'erro', titulo: 'Não registrado' });
+        } else if (resultado.voltouParaSecretaria) {
+            PIDialogo.avisar('A saída NÃO foi registrada. O pedido voltou para a secretaria conferir e só poderá ser liberado depois de aprovado de novo.', { tipo: 'erro', titulo: 'Saída bloqueada' });
+        } else {
+            PIDialogo.avisar(resultado.mensagem || 'Registrado e a secretaria foi avisada.', { tipo: 'erro', titulo: 'Secretaria avisada' });
+        }
         return;
     }
     if (resposta !== 'sim') return;
@@ -219,7 +229,6 @@ async function liberarSaida(id, paraCasa = false) {
             PIDialogo.avisar(paraCasa ? 'Aluno liberado para ir para casa!' : 'Saída registrada com sucesso!');
             carregarSaidas();
             carregarEmSaida();
-            carregarHistoricoPortaria();
         } else {
             const erro = await resp.json();
             PIDialogo.avisar('Erro: ' + (erro.erro || 'Falha ao registrar a saída'));
@@ -247,25 +256,36 @@ async function carregarEmSaida() {
         const dados = await resp.json();
         tbody.innerHTML = '';
 
+        // Saída de dia anterior sem retorno registrado não é "fora da escola agora": vai para o fim
+        // da lista, destacada ("Aberto desde dd/mm"). Ninguém fecha sozinho: a portaria registra o
+        // retorno ou fala com a secretaria (que recebe um aviso por dia).
+        const hoje = new Date();
+        const deHoje = p => mesmoDia(new Date(p.hora_saida_real || p.hora_prevista_saida), hoje);
+        const atuais = dados.filter(deHoje);
+        const antigos = dados.filter(p => !deHoje(p));
+
         if (dados.length === 0) {
             mensagemVazia(tbody, 'Nenhum aluno aguardando retorno no momento.');
         } else {
-            dados.forEach(pedido => {
+            if (atuais.length === 0) mensagemVazia(tbody, 'Nenhum aluno que saiu hoje aguarda retorno.');
+            const linha = (pedido, antigo) => {
                 const tr = document.createElement('tr');
                 const atrasado = estaAtrasado(pedido);
-                if (atrasado) tr.classList.add('linha-atrasada');
+                if (atrasado || antigo) tr.classList.add('linha-atrasada');
+                const desde = new Date(pedido.hora_saida_real || pedido.hora_prevista_saida).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+                const situacao = antigo
+                    ? `<span class="status status-atrasado">Aberto desde ${desde}</span>`
+                    : atrasado
+                        ? '<span class="status status-atrasado">Atrasado</span>'
+                        : '<span class="status status-em_saida">Fora da escola</span>';
 
                 tr.innerHTML = `
                     <td>${celulaAluno(pedido)}</td>
                     <td>${esc(pedido.turma || '-')}</td>
                     <td>${esc(pedido.responsavel || '-')}</td>
                     <td>${formatarHorario(pedido.hora_saida_real)}</td>
-                    <td>${formatarHorario(pedido.hora_prevista_retorno)}</td>
-                    <td>
-                        ${atrasado
-                            ? '<span class="status status-atrasado">Atrasado</span>'
-                            : '<span class="status status-em_saida">Fora da escola</span>'}
-                    </td>
+                    <td>${pedido.hora_prevista_retorno ? formatarHorario(pedido.hora_prevista_retorno) : 'Sem retorno previsto'}</td>
+                    <td>${situacao}</td>
                     <td>
                         <div class="acoes-portaria">
                             <button class="btn-retorno" onclick="registrarRetorno(${pedido.pedidos_saida_id})">
@@ -275,11 +295,23 @@ async function carregarEmSaida() {
                     </td>
                 `;
                 tbody.appendChild(tr);
-            });
+            };
+            atuais.forEach(p => linha(p, false));
+            if (antigos.length) {
+                const aviso = document.createElement('tr');
+                aviso.innerHTML = `<td colspan="7"><strong><i class="fas fa-triangle-exclamation" aria-hidden="true"></i> Saídas de dias anteriores sem retorno registrado (${antigos.length})</strong> — confira com a secretaria antes de registrar o retorno.</td>`;
+                tbody.appendChild(aviso);
+                antigos.forEach(p => linha(p, true));
+            }
         }
 
         const elemQtdFora = document.getElementById('qtd-fora');
-        if (elemQtdFora) elemQtdFora.textContent = dados.length;
+        if (elemQtdFora) elemQtdFora.textContent = atuais.length;
+        const caixaAntigas = document.getElementById('box-abertas-antigas');
+        if (caixaAntigas) {
+            caixaAntigas.style.display = antigos.length ? '' : 'none';
+            document.getElementById('qtd-abertas-antigas').textContent = antigos.length;
+        }
     } catch (err) {
         mensagemErro(tbody, 'Erro ao carregar alunos fora da escola.');
     }
@@ -298,7 +330,6 @@ async function registrarRetorno(id) {
         if (resp.ok) {
             PIDialogo.avisar('Retorno do aluno registrado com sucesso!');
             carregarEmSaida();
-            carregarHistoricoPortaria();
         } else {
             const erro = await resp.json();
             PIDialogo.avisar('Erro: ' + (erro.erro || 'Falha ao registrar retorno'));
@@ -317,6 +348,7 @@ function dentroDoPeriodo(valor, periodo) {
     if (periodo === 'todos' || !valor) return true;
     const d = new Date(valor);
     const agora = new Date();
+    if (periodo === 'hoje') return mesmoDia(d, agora);
     if (periodo === 'semana') {
         const inicio = new Date(agora);
         inicio.setHours(0, 0, 0, 0);
@@ -366,10 +398,28 @@ function renderizarHistoricoPortaria() {
             <td>${horaRetorno}</td>
             <td>${esc(pedido.responsavel || '-')}</td>
             <td>${statusLabel}</td>
-            <td>${pedido.tipo === 'CASA' ? 'Sem retorno previsto' : (pedido._comAtraso ? 'Atrasado' : 'No horário')}</td>
+            <td>${pedido.tipo === 'CASA' || !pedido.hora_prevista_retorno ? 'Sem retorno previsto' : (pedido._comAtraso ? 'Atrasado' : 'No horário')}</td>
         `;
         tbody.appendChild(tr);
     });
+    if (historicoPortariaCache.length >= LIMITE_HISTORICO) {
+        const aviso = document.createElement('tr');
+        aviso.innerHTML = `<td colspan="7">Mostrando as ${LIMITE_HISTORICO} saídas mais recentes. Escolha um período menor para ver as outras.</td>`;
+        tbody.appendChild(aviso);
+    }
+}
+
+// O servidor devolve só o período escolhido (padrão: hoje), com limite. O histórico é carregado
+// quando a aba Histórico é aberta ou o período muda, não a cada saída ou retorno.
+const LIMITE_HISTORICO = 500;
+function filtroDoPeriodo(periodo) {
+    const d = new Date();
+    const iso = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+    if (periodo === 'todos') return 'desde=2000-01-01';
+    if (periodo === 'semana') { d.setDate(d.getDate() - 6); return `desde=${iso(d)}`; }
+    if (periodo === 'mes') { d.setDate(1); return `desde=${iso(d)}`; }
+    if (periodo === 'ano') { d.setMonth(0, 1); return `desde=${iso(d)}`; }
+    return `data=${iso(d)}`;
 }
 
 async function carregarHistoricoPortaria() {
@@ -378,7 +428,8 @@ async function carregarHistoricoPortaria() {
     if (!tbody) return;
 
     try {
-        const respConcluidas = await fetch(`${API_URL}/pedidos/listarPorStatus?status=CONCLUIDA`, {
+        const periodo = document.getElementById('filtroPortaria')?.value || 'hoje';
+        const respConcluidas = await fetch(`${API_URL}/pedidos/listarPorStatus?status=CONCLUIDA&${filtroDoPeriodo(periodo)}&limite=${LIMITE_HISTORICO}`, {
             headers: { 'Authorization': `Bearer ${token}` }
         });
         if (!respConcluidas.ok) throw new Error('Falha ao carregar histórico');
@@ -439,11 +490,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const telaPedida = new URLSearchParams(window.location.search).get('tela');
     if (telaPedida && document.getElementById(telaPedida)) mostrarTela(telaPedida);
 
-    document.getElementById('filtroPortaria')?.addEventListener('change', renderizarHistoricoPortaria);
+    document.getElementById('filtroPortaria')?.addEventListener('change', carregarHistoricoPortaria);
 
     carregarSaidas();
     carregarEmSaida();
-    carregarHistoricoPortaria();
 
     // Atualização automática: pedidos que a secretaria aprova aparecem na portaria
     // sem precisar recarregar a página (e o contrário também).

@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const { precisaAceitar } = require('../utils/lgpd');
 
 // Sem valor padrão embutido: se JWT_SECRET não estiver no .env, o servidor
 // falha ao iniciar em vez de assinar/validar tokens com uma senha fixa que
@@ -51,6 +52,12 @@ const auth = async (req, res, next) => {
         if (Number(registro.primeiro_acesso) === 1 && !rotaLiberadaNoPrimeiroAcesso(req)) {
             return res.status(403).json({ erro: 'Defina uma nova senha para continuar.', trocarSenha: true });
         }
+        // LGPD (9.1): sem o aceite da versão atual do termo e da política, a conta só pode aceitar,
+        // ver os próprios dados ou definir a senha do primeiro acesso (que já inclui o aceite).
+        // (termos_versao undefined = coluna ainda não criada pela migração: não bloqueia.)
+        if (registro.termos_versao !== undefined && precisaAceitar(registro) && !rotaLiberadaSemAceite(req)) {
+            return res.status(403).json({ erro: 'Para continuar, aceite o termo de uso e a política de privacidade.', aceitarTermos: true });
+        }
         // O papel vigente vem do banco, para tokens antigos não manterem permissões revogadas.
         req.usuario.tipo_usuario = registro.tipo_usuario;
     } catch (error) {
@@ -78,6 +85,11 @@ const exigirPapel = (...papeisPermitidos) => {
 function rotaLiberadaNoPrimeiroAcesso(req) {
     const rota = (req.baseUrl || '') + (req.path || '');
     return rota === '/api/usuarios/primeira-senha' || (rota === '/api/usuarios/conta' && req.method === 'GET');
+}
+
+function rotaLiberadaSemAceite(req) {
+    const rota = (req.baseUrl || '') + (req.path || '');
+    return (rota === '/api/usuarios/aceitar-termos' && req.method === 'POST') || rotaLiberadaNoPrimeiroAcesso(req);
 }
 
 // Único lugar que gera token de sessão (login): assim todos levam a versão atual.

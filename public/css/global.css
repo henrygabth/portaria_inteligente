@@ -190,7 +190,7 @@ select {
 }
 
 .modal-negativa .btn-deny {
-    background: var(--senai-red, #E52207);
+    background: var(--cor-alerta, #E52207);
     color: #fff;
 }
 

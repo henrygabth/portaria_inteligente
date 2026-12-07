@@ -16,6 +16,21 @@ const PAPEIS_VEEM_FOTO = ['SECRETARIA', 'ADMIN', 'PORTARIA', 'PORTEIRO'];
 const { conferir } = require('../utils/importarAlunos');
 const turmasModel = require('../model/turmasModel');
 
+// Situação do aluno: só ATIVO ou INATIVO (aceita minúsculas e espaços em volta).
+const SITUACOES_ALUNO = ['ATIVO', 'INATIVO'];
+const situacaoValida = s => (SITUACOES_ALUNO.includes(String(s ?? '').trim().toUpperCase()) ? String(s).trim().toUpperCase() : null);
+// Confere a situação e se a turma existe. Campo vazio fica de fora (não muda). Devolve a mensagem de erro ou null.
+async function conferirTurmaESituacao(turma_id, status) {
+    if (status && !situacaoValida(status)) return 'Situação inválida. Use ATIVO ou INATIVO.';
+    if (turma_id) {
+        const id = Number(turma_id);
+        if (!Number.isInteger(id) || id <= 0 || !(await turmasModel.buscarPorId(id))) return 'Turma não encontrada.';
+    }
+    return null;
+}
+// As buscas são GET: o filtro vem na URL (?nome=...). O corpo continua aceito para quem já usava assim.
+const filtro = (req, campo) => { const v = req.query?.[campo] ?? req.body?.[campo]; return Array.isArray(v) ? v[0] : v; };
+
 const alunosController = {
     // Importação por planilha. simular=true só confere (prévia); false grava os novos.
     importar: async (req, res) => {
@@ -56,16 +71,20 @@ const alunosController = {
 
     cadastrar: async (req, res) => {
         try {
-            const { nome, matricula, turma_id, data_nascimento, status, data_criacao } = req.body;
-            if (!nome || !matricula || !turma_id || !data_nascimento || !status || !data_criacao) {
-                return res.status(400).json({ "erro": "Todos os campos são obrigatórios" });
+            const { nome, matricula, turma_id, data_nascimento, status, data_criacao } = req.body || {};
+            // A data de nascimento é opcional (seção 14 da especificação).
+            if (!nome || !matricula || !turma_id || !status || !data_criacao) {
+                return res.status(400).json({ "erro": "Informe nome, matrícula, turma, situação e data de criação (a data de nascimento é opcional)." });
             }
+            const invalido = await conferirTurmaESituacao(turma_id, status);
+            if (invalido) return res.status(400).json({ erro: invalido });
             const aluno_id = await alunos.cadastrar(
-                nome, matricula, turma_id, data_nascimento, status, data_criacao
+                nome, matricula, Number(turma_id), data_nascimento || null, situacaoValida(status), data_criacao
             );
             auditar(req, 'ALUNO_CRIADO', { alvo_tipo: 'ALUNO', alvo_id: aluno_id, descricao: `Cadastrou o aluno ${nome} (matrícula ${matricula})` });
             return res.status(200).json({ "mensagem": `Aluno ${aluno_id} cadastrado com sucesso` });
         } catch (error) {
+            if (error.code === 'ER_DUP_ENTRY') return res.status(409).json({ erro: 'Matrícula já usada por outro aluno.' });
             console.log(error);
             return res.status(500).json({ "erro": "Erro ao cadastrar aluno" });
         }
@@ -165,15 +184,18 @@ const alunosController = {
     atualizarTurmaEStatus: async (req, res) => {
         try {
             const aluno_id = req.params.id;
-            const { turma_id, status } = req.body;
+            const { turma_id, status } = req.body || {};
 
             if (!turma_id && !status) {
                 return res.status(400).json({ erro: "Informe turma_id e/ou status para atualizar." });
             }
+            const invalido = await conferirTurmaESituacao(turma_id, status);
+            if (invalido) return res.status(400).json({ erro: invalido });
+            const situacao = status ? situacaoValida(status) : null;
 
-            const ok = await alunos.atualizarTurmaEStatus(aluno_id, turma_id || null, status || null);
+            const ok = await alunos.atualizarTurmaEStatus(aluno_id, turma_id ? Number(turma_id) : null, situacao);
             if (!ok) return res.status(404).json({ erro: "Aluno não encontrado." });
-            auditar(req, 'ALUNO_ALTERADO', { alvo_tipo: 'ALUNO', alvo_id: aluno_id, descricao: `Alterou ${[turma_id ? 'a turma' : null, status ? `a situação (${status})` : null].filter(Boolean).join(' e ')} do aluno #${aluno_id}` });
+            auditar(req, 'ALUNO_ALTERADO', { alvo_tipo: 'ALUNO', alvo_id: aluno_id, descricao: `Alterou ${[turma_id ? 'a turma' : null, situacao ? `a situação (${situacao})` : null].filter(Boolean).join(' e ')} do aluno #${aluno_id}` });
             res.json({ mensagem: "Aluno atualizado com sucesso." });
         } catch (error) {
             console.error('Erro ao atualizar turma/status do aluno:', error);
@@ -183,10 +205,9 @@ const alunosController = {
 
     buscarPorNome: async (req, res) => {
         try {
-            const { nome } = req.body;
-            const resultado = await alunos.buscarPorNome(nome);
-            if (!resultado) {
-                res.status(404).json({ "resultado": "Aluno não encontrado" });
+            const resultado = await alunos.buscarPorNome(filtro(req, 'nome') ?? null);
+            if (!resultado.length) {
+                return res.status(404).json({ "resultado": "Aluno não encontrado" });
             }
             res.status(200).json(resultado);
         } catch (error) {
@@ -196,10 +217,9 @@ const alunosController = {
 
     buscarPorId: async (req, res) => {
         try {
-            const { id } = req.body;
-            const resultado = await alunos.buscarPorId(id);
-            if (!resultado) {
-                res.status(404).json({ "resultado": "Aluno não encontrado" });
+            const resultado = await alunos.buscarPorId(filtro(req, 'id') ?? null);
+            if (!resultado.length) {
+                return res.status(404).json({ "resultado": "Aluno não encontrado" });
             }
             res.status(200).json(resultado);
         } catch (error) {
@@ -209,10 +229,9 @@ const alunosController = {
 
     buscarPorMatricula: async (req, res) => {
         try {
-            const { matricula } = req.body;
-            const resultado = await alunos.buscarPorMatricula(matricula);
-            if (!resultado) {
-                res.status(404).json({ "resultado": "Aluno não encontrado" });
+            const resultado = await alunos.buscarPorMatricula(filtro(req, 'matricula') ?? null);
+            if (!resultado.length) {
+                return res.status(404).json({ "resultado": "Aluno não encontrado" });
             }
             res.status(200).json({ resultado });
         } catch (error) {
@@ -222,11 +241,11 @@ const alunosController = {
 
     buscarPorTurma: async (req, res) => {
         try {
-            const { turma_id } = req.body;
-            const resultado = await alunos.buscarPorTurma(turma_id);
-            if (!resultado) {
-                res.status(404).json({ "resultado": "Turma não encontrada" });
+            const turma_id = Number(filtro(req, 'turma_id'));
+            if (!Number.isInteger(turma_id) || turma_id <= 0 || !(await turmasModel.buscarPorId(turma_id))) {
+                return res.status(404).json({ "resultado": "Turma não encontrada" });
             }
+            const resultado = await alunos.buscarPorTurma(turma_id);
             res.status(200).json({ resultado });
         } catch (error) {
             res.status(500).json({ "erro": "Erro ao buscar" });
@@ -235,11 +254,9 @@ const alunosController = {
 
     buscarPorStatus: async (req, res) => {
         try {
-            const { status } = req.body;
+            const status = situacaoValida(filtro(req, 'status'));
+            if (!status) return res.status(400).json({ "erro": "Status inválido. Use ATIVO ou INATIVO." });
             const resultado = await alunos.buscarPorStatus(status);
-            if (!resultado) {
-                res.status(404).json({ "erro": "Status inválido" });
-            }
             res.status(200).json({ resultado });
         } catch (error) {
             res.status(500).json({ "erro": "Erro ao buscar" });

@@ -66,12 +66,13 @@ const pedidosRecorrentesModel = {
         return rows.length > 0;
     },
 
-    // Impede cadastrar duas vezes o mesmo horário para o mesmo aluno no mesmo dia da semana.
-    existeIgual: async (aluno_id, usuario_id, dia_semana, hora_saida) => {
+    // Impede cadastrar duas vezes o mesmo horário para o mesmo aluno no mesmo dia da semana,
+    // mesmo por responsáveis diferentes (pai e mãe): senão sairiam dois pedidos no mesmo dia.
+    existeIgual: async (aluno_id, dia_semana, hora_saida) => {
         const [rows] = await db.query(
             `SELECT 1 FROM pedidos_recorrentes
-             WHERE aluno_id = ? AND usuario_id = ? AND dia_semana = ? AND hora_saida = ? LIMIT 1`,
-            [aluno_id, usuario_id, dia_semana, hora_saida]
+             WHERE aluno_id = ? AND dia_semana = ? AND hora_saida = ? LIMIT 1`,
+            [aluno_id, dia_semana, hora_saida]
         );
         return rows.length > 0;
     }

@@ -57,7 +57,7 @@ O envio segue **assíncrono ao registro da saída/retorno**: o agendador consult
 
 **Rollback:** `database/migration_professores_down.sql` reverte a estrutura **somente se** as três tabelas estiverem vazias e não houver usuários `PROFESSOR`; caso contrário, bloqueia o rollback para não destruir dados. Para uma reversão após utilização real, faça backup e planeje migração/arquivamento dos novos registros antes de remover as tabelas. MySQL não garante rollback transacional de `ALTER TABLE`/`CREATE TABLE`; não rode scripts SQL parcialmente sem conferir a estrutura.
 
-**Seed:** `database/seed_professores_demo.js` cria um professor fictício, duas turmas fictícias e três alunos fictícios; é **idempotente para os dados previstos** e requer `ALLOW_DEMO_SEED=1`. Rode **apenas em banco de teste isolado**, nunca no banco principal do SENAI. Credenciais fictícias estão no script para teste local e devem ser substituídas após o primeiro acesso.
+**Seed:** `database/seed_professores_demo.js` cria um professor fictício, duas turmas fictícias e três alunos fictícios; é **idempotente para os dados previstos** e requer `ALLOW_DEMO_SEED=1`. Rode **apenas em banco de teste isolado**, nunca no banco principal da escola. Credenciais fictícias estão no script para teste local e devem ser substituídas após o primeiro acesso.
 
 ## 3. Alterações arquivo por arquivo
 

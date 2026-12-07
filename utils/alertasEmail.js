@@ -23,13 +23,15 @@ const TIPOS_INFORMATIVOS = ['SAIDA', 'RETORNO', 'CHEGOU_ATRASADO', 'CASA'];
 function escapar(v) {
     return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+// Fuso da escola (seção 16): TZ_ESCOLA, com America/Sao_Paulo de padrão.
+const fusoEscola = () => process.env.TZ_ESCOLA || 'America/Sao_Paulo';
 function hora(data) {
     return data ? new Date(data).toLocaleTimeString('pt-BR', {
-        hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo'
+        hour: '2-digit', minute: '2-digit', timeZone: fusoEscola()
     }) : 'não informado';
 }
 function dia(data) {
-    return data ? new Date(data).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '';
+    return data ? new Date(data).toLocaleDateString('pt-BR', { timeZone: fusoEscola() }) : '';
 }
 function horaEData(data) {
     return data ? `${hora(data)} de ${dia(data)}` : 'não informado';

@@ -6,17 +6,15 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { SEGREDO, gerarTokenSessao } = require('../middlewares/authenticar');
 const { validarSenha, emailValido, escaparHtml } = require('../utils/seguranca');
-const { OAuth2Client } = require("google-auth-library");
 const { enviarEmail } = require('../utils/email');
 const { montarEmailHtml } = require('../utils/emailTemplate');
 const { verificarEmail } = require('../utils/verificarEmail');
 const { formatarCPF, formatarTelefone } = require('../utils/formatadores');
 const { registrar: auditar } = require('../utils/auditoria');
+const tempoReal = require('../utils/tempoReal');
+const banco = require('../config/banco');
 
 const MSG_PERFIL_DESATIVADO = 'Este perfil está desativado. Procure a secretaria da escola para reativar o seu acesso.';
-
-const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "725327633780-mt7ue9m9s39dgcq4n80487s82aheh9aq.apps.googleusercontent.com";
-const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
 
 // Senha temporária de 10 caracteres, sempre com letras e números e sem caracteres
 // parecidos (0/O, 1/l/I) para o responsável não errar ao digitar.
@@ -220,6 +218,7 @@ const usuariosController = {
             }
             const conta = await usuariosModel.buscarContaPorId(id);
             await usuariosModel.anonimizar(id, await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10));
+            tempoReal.encerrarUsuario(id);
             auditar(req, 'CONTA_EXCLUIDA', { alvo_tipo: 'USUARIO', alvo_id: id, descricao: `Conta #${id} excluída a pedido do titular (dados pessoais anonimizados)` });
             if (conta?.email) enviarEmSegundoPlano({
                 to: conta.email, subject: 'Sua conta foi excluída - Portaria Inteligente',
@@ -362,36 +361,6 @@ const usuariosController = {
         }
     },
 
-    loginGoogle: async (req, res) => {
-        try {
-            const { idToken } = req.body;
-            if (!idToken) return res.status(400).json({ erro: 'Token do Google não fornecido.' });
-
-            const ticket = await googleClient.verifyIdToken({
-                idToken,
-                audience: GOOGLE_CLIENT_ID
-            });
-
-            const payload = ticket.getPayload();
-            const email = payload.email;
-
-            let usuario = await usuariosModel.buscarPorEmail(email);
-
-            if (!usuario) {
-                return res.status(404).json({ erro: 'Nenhuma conta cadastrada encontrada para este e-mail do Google.' });
-            }
-
-            if (!usuariosModel.estaAtivo(usuario)) {
-                return res.status(403).json({ erro: MSG_PERFIL_DESATIVADO });
-            }
-
-            return await liberarOuPedirCodigo(req, res, usuario, 'Autenticação via Google realizada com sucesso!', 'Google');
-        } catch (error) {
-            console.error('Erro na autenticação do Google:', error);
-            return res.status(401).json({ erro: 'Token do Google inválido ou expirado.' });
-        }
-    },
-
     buscarPorNome: async (req, res) => {
         try {
             const { nome } = req.query;
@@ -483,12 +452,20 @@ const usuariosController = {
             if (telefone && String(telefone).length > 20) return res.status(400).json({ erro: 'Telefone inválido.' });
 
             let novoToken = null;
-            if (typeof novaSenha === 'string' && novaSenha.trim() !== '') {
+            const trocaSenha = typeof novaSenha === 'string' && novaSenha.trim() !== '';
+            // Trocar o e-mail também exige a senha atual: com uma sessão esquecida aberta, alguém
+            // trocaria o e-mail e usaria "Esqueci minha senha" para ficar com a conta.
+            const contaAtual = emailLimpo ? await usuariosModel.buscarContaPorId(id) : null;
+            const emailAntigo = String(contaAtual?.email || '').trim().toLowerCase();
+            const trocaEmail = !!emailLimpo && emailLimpo !== emailAntigo;
+            if (trocaSenha || trocaEmail) {
                 if (!senhaAtual) {
-                    return res.status(400).json({ erro: 'Informe a senha atual para definir uma nova senha.' });
+                    return res.status(400).json({ erro: trocaSenha ? 'Informe a senha atual para definir uma nova senha.' : 'Informe a senha atual para trocar o e-mail.' });
                 }
-                const problemaSenha = validarSenha(novaSenha);
-                if (problemaSenha) return res.status(400).json({ erro: problemaSenha });
+                if (trocaSenha) {
+                    const problemaSenha = validarSenha(novaSenha);
+                    if (problemaSenha) return res.status(400).json({ erro: problemaSenha });
+                }
 
                 const hashAtual = await usuariosModel.buscarSenhaHashPorId(id);
                 const senhaConfere = hashAtual && await bcrypt.compare(String(senhaAtual), hashAtual);
@@ -496,16 +473,30 @@ const usuariosController = {
                 if (!senhaConfere) {
                     return res.status(400).json({ erro: 'Senha atual incorreta.' });
                 }
-                await usuariosModel.trocarSenha(id, await bcrypt.hash(novaSenha, 10));
             }
+            if (trocaSenha) await usuariosModel.trocarSenha(id, await bcrypt.hash(novaSenha, 10));
 
             await usuariosModel.atualizarConta(id, nomeLimpo, emailLimpo, telefone ? formatarTelefone(telefone) : null, null);
-            auditar(req, novaSenha && String(novaSenha).trim() ? 'SENHA_TROCADA' : 'CONTA_ATUALIZADA', { alvo_tipo: 'USUARIO', alvo_id: id,
-                descricao: novaSenha && String(novaSenha).trim() ? 'Alterou a própria senha e os dados da conta' : 'Alterou os próprios dados da conta' });
+            auditar(req, trocaSenha ? 'SENHA_TROCADA' : 'CONTA_ATUALIZADA', { alvo_tipo: 'USUARIO', alvo_id: id,
+                descricao: trocaSenha ? 'Alterou a própria senha e os dados da conta' : (trocaEmail ? 'Alterou o próprio e-mail e os dados da conta' : 'Alterou os próprios dados da conta') });
+            // Aviso ao e-mail ANTIGO: se não foi a própria pessoa, ela fica sabendo (o novo vai mascarado).
+            if (trocaEmail && emailAntigo) enviarEmSegundoPlano({
+                to: emailAntigo,
+                subject: 'O e-mail da sua conta foi alterado - Portaria Inteligente',
+                text: `Olá, ${contaAtual.nome}. O e-mail da sua conta no Portaria Inteligente foi trocado para ${mascararEmail(emailLimpo)}. Se não foi você, procure a secretaria da escola o quanto antes.`,
+                html: montarEmailHtml({
+                    titulo: 'E-mail da conta alterado',
+                    saudacao: `Olá, <strong>${escaparHtml(contaAtual.nome)}</strong>.`,
+                    paragrafos: [`O e-mail da sua conta no Portaria Inteligente foi trocado para <strong>${escaparHtml(mascararEmail(emailLimpo))}</strong>.`,
+                        'Se foi você, não precisa fazer nada. Se não foi, procure a secretaria da escola o quanto antes.']
+                })
+            }, 'aviso de troca de e-mail');
 
             // A troca de senha derruba as outras sessões; esta aba recebe um token novo.
             const atual = await usuariosModel.buscarPorEmail(emailLimpo || (await usuariosModel.buscarContaPorId(id)).email);
             if (atual) novoToken = gerarTokenSessao(atual);
+            // Tempo real aberto com o token antigo (outros aparelhos) cai na hora; esta aba reconecta com o token novo.
+            if (trocaSenha) tempoReal.encerrarUsuario(id);
             return res.json({ mensagem: 'Conta atualizada com sucesso!', token: novoToken });
         } catch (error) {
             console.error('Erro ao atualizar conta:', error);
@@ -577,6 +568,7 @@ const usuariosController = {
             }
 
             await usuariosModel.trocarSenha(decoded.id_usuario, await bcrypt.hash(novaSenha, 10));
+            tempoReal.encerrarUsuario(decoded.id_usuario);
             doisFatores.esquecerAparelhos(decoded.id_usuario).catch(() => {});
             auditar(req, 'SENHA_REDEFINIDA', { alvo_tipo: 'USUARIO', alvo_id: decoded.id_usuario, usuario: { id_usuario: decoded.id_usuario } });
             return res.json({ mensagem: 'Senha redefinida com sucesso!' });
@@ -632,9 +624,10 @@ const usuariosController = {
 
             auditar(req, 'USUARIO_CRIADO', { alvo_tipo: 'USUARIO', alvo_id: id, descricao: `Criou o login de ${nome} (${ROTULO_PERFIL[tipo]}) e enviou o convite para ${email}` });
             const emailEnviado = await enviarConvite({ nome, email, tipo, senha: senhaTemporaria, quem: req.usuario.nome });
+            // A senha temporária só volta para a tela se o convite não saiu (mesmo critério do responsável).
             return res.status(201).json({
                 id_usuario: id, nome, email, tipo_usuario: tipo,
-                senha_temporaria: senhaTemporaria,
+                ...(emailEnviado ? {} : { senha_temporaria: senhaTemporaria }),
                 email_enviado: emailEnviado,
                 mensagem: emailEnviado ? `Login criado. O convite foi enviado para ${email}.` : 'Login criado, mas o e-mail não foi enviado. Passe a senha temporária para a pessoa.'
             });
@@ -658,11 +651,12 @@ const usuariosController = {
 
             const senhaTemporaria = gerarSenhaAleatoria();
             await usuariosModel.definirSenhaTemporaria(id, await bcrypt.hash(senhaTemporaria, 10));
+            tempoReal.encerrarUsuario(id);
             doisFatores.esquecerAparelhos(id).catch(() => {});
             auditar(req, 'CONVITE_REENVIADO', { alvo_tipo: 'USUARIO', alvo_id: id, descricao: `Gerou nova senha temporária para ${alvo.nome} (${ROTULO_PERFIL[papelAlvo] || papelAlvo})` });
             const emailEnviado = await enviarConvite({ nome: alvo.nome, email: alvo.email, tipo: papelAlvo, senha: senhaTemporaria, reenvio: true });
             return res.json({
-                senha_temporaria: senhaTemporaria, email_enviado: emailEnviado, nome: alvo.nome, email: alvo.email,
+                ...(emailEnviado ? {} : { senha_temporaria: senhaTemporaria }), email_enviado: emailEnviado, nome: alvo.nome, email: alvo.email,
                 mensagem: emailEnviado ? `Nova senha temporária enviada para ${alvo.email}.` : 'Nova senha gerada, mas o e-mail não foi enviado. Passe a senha temporária para a pessoa.'
             });
         } catch (error) {
@@ -717,6 +711,7 @@ const usuariosController = {
             }
 
             await usuariosModel.atualizarStatus(id, ativo ? '1' : '0');
+            if (!ativo) tempoReal.encerrarUsuario(id); // perde o tempo real na hora, não só nas próximas chamadas
             auditar(req, ativo ? 'PERFIL_ATIVADO' : 'PERFIL_DESATIVADO', { alvo_tipo: 'USUARIO', alvo_id: id, descricao: `${ativo ? 'Reativou' : 'Desativou'} o perfil de ${alvo.nome} (${papelAlvo})` });
             return res.json({
                 mensagem: ativo ? `Perfil de ${alvo.nome} reativado.` : `Perfil de ${alvo.nome} desativado.`,
@@ -735,13 +730,26 @@ const usuariosController = {
     criarResponsavel: async (req, res) => {
         try {
             const { nome, cpf, email, telefone, nome_aluno, turma_id, parentesco } = req.body;
+            // RM do aluno (número de matrícula da escola): obrigatório, para não criar aluno "AUTO-...".
+            const rm = String(req.body.rm ?? '').trim() || null;
 
             if (!nome || !cpf || !email || !telefone || !nome_aluno) {
                 return res.status(400).json({ erro: 'Preencha nome, cpf, e-mail, telefone e nome do aluno.' });
             }
+            if (!rm) {
+                return res.status(400).json({ erro: 'Informe o RM (número de matrícula) do aluno.' });
+            }
             if (String(nome).length > 150 || String(nome_aluno).length > 150 || !emailValido(email) ||
                 String(cpf).replace(/\D/g, '').length !== 11) {
                 return res.status(400).json({ erro: 'Confira nome, CPF (11 dígitos) e e-mail.' });
+            }
+            if (rm.length > 50 || !/^[A-Za-z0-9./-]+$/.test(rm)) {
+                return res.status(400).json({ erro: 'RM inválido (use letras, números, ponto, barra ou traço).' });
+            }
+            // RM de outro aluno: avisa antes de criar a conta, para não deixar conta sem aluno.
+            const outroAluno = await alunosModel.conflitoDeMatricula(String(nome_aluno).trim(), rm);
+            if (outroAluno) {
+                return res.status(409).json({ erro: `O RM ${rm} já pertence ao aluno ${outroAluno.nome}. Confira o número ou o nome do aluno.` });
             }
 
             const existente = await usuariosModel.buscarPorEmail(email);
@@ -751,8 +759,11 @@ const usuariosController = {
                     return res.status(400).json({ erro: 'Este e-mail já pertence a uma conta de outro tipo (não é um responsável).' });
                 }
 
-                const aluno_id = await alunosModel.buscarOuCriar(nome_aluno, turma_id || null);
+                const aluno_id = await alunosModel.buscarOuCriar(nome_aluno, turma_id || null, rm);
                 const jaVinculado = await responsaveisAlunosModel.pertence(existente.id_usuario, aluno_id);
+                // Conta desativada: o vínculo é feito, mas a secretaria fica sabendo que a pessoa não consegue entrar.
+                const avisoDesativada = usuariosModel.estaAtivo(existente) ? ''
+                    : ' Atenção: esta conta está desativada. Para o responsável conseguir entrar, reative o perfil em Gerenciar Perfis.';
                 if (!jaVinculado) {
                     await responsaveisAlunosModel.vincular(existente.id_usuario, aluno_id, parentesco || 'Responsável');
                     auditar(req, 'RESPONSAVEL_VINCULADO', { alvo_tipo: 'ALUNO', alvo_id: aluno_id, descricao: `Vinculou ${nome_aluno} à conta de ${existente.nome}` });
@@ -778,11 +789,11 @@ const usuariosController = {
 
                 return res.status(200).json({
                     aluno_id,
-                    mensagem: jaVinculado
+                    mensagem: (jaVinculado
                         ? `Este aluno já estava vinculado à conta de ${existente.nome}.`
                         : (emailEnviado
                             ? `Aluno vinculado à conta já existente de ${existente.nome}. E-mail de aviso enviado.`
-                            : `Aluno vinculado à conta já existente de ${existente.nome}, mas não foi possível enviar o e-mail de aviso.`)
+                            : `Aluno vinculado à conta já existente de ${existente.nome}, mas não foi possível enviar o e-mail de aviso.`)) + avisoDesativada
                 });
             }
 
@@ -796,29 +807,43 @@ const usuariosController = {
             const senhaTemporaria = gerarSenhaAleatoria();
             const senhaHash = await bcrypt.hash(senhaTemporaria, 10);
 
-            const usuario_id = await usuariosModel.cadastrar(
-                String(nome).trim(), formatarCPF(cpf), String(email).trim().toLowerCase(), formatarTelefone(telefone), senhaHash, 'PAI', '1'
-            );
-
-            const aluno_id = await alunosModel.buscarOuCriar(nome_aluno, turma_id || null);
-            await responsaveisAlunosModel.vincular(usuario_id, aluno_id, parentesco || 'Responsável');
+            // Conta, aluno e vínculo entram juntos (transação): se uma parte falhar, nada fica
+            // gravado pela metade (antes, a conta podia ficar criada sem aluno).
+            let usuario_id, aluno_id;
+            const conn = await banco.getConnection();
+            try {
+                await conn.beginTransaction();
+                usuario_id = await usuariosModel.cadastrar(
+                    String(nome).trim(), formatarCPF(cpf), String(email).trim().toLowerCase(), formatarTelefone(telefone), senhaHash, 'PAI', '1', conn
+                );
+                aluno_id = await alunosModel.buscarOuCriar(nome_aluno, turma_id || null, rm, conn);
+                await responsaveisAlunosModel.vincular(usuario_id, aluno_id, parentesco || 'Responsável', conn);
+                await conn.commit();
+            } catch (erroTransacao) {
+                await conn.rollback().catch(() => {});
+                throw erroTransacao;
+            } finally {
+                conn.release();
+            }
             auditar(req, 'RESPONSAVEL_VINCULADO', { alvo_tipo: 'ALUNO', alvo_id: aluno_id, descricao: `Criou a conta de ${String(nome).trim()} e vinculou ao aluno ${nome_aluno}` });
 
             let emailEnviado = true;
+            const base = (process.env.BASE_URL || '').replace(/\/+$/, '');
             try {
                 await enviarEmail({
                     to: email,
                     subject: 'Sua conta de acesso foi criada - Portaria Inteligente',
-                    text: `Olá ${nome}, sua conta foi criada. E-mail: ${email} | Senha temporária: ${senhaTemporaria}`,
+                    text: `Olá ${nome}, sua conta no Portaria Inteligente foi criada. E-mail: ${email} | Senha temporária: ${senhaTemporaria}${base ? ` | Entre em: ${base}/login.html` : ''}. No primeiro acesso você vai criar sua senha.`,
                     html: montarEmailHtml({
-                        titulo: 'Bem-vindo ao Controle de Saídas',
+                        titulo: 'Bem-vindo ao Portaria Inteligente',
                         saudacao: `Olá, <strong>${escaparHtml(nome)}</strong>.`,
                         paragrafos: [`Sua conta de responsável vinculada ao aluno <strong>${escaparHtml(nome_aluno)}</strong> foi cadastrada com sucesso.`],
                         destaque: `
                             <p style="margin: 0 0 6px 0; color: #2d3748; font-size: 13px;"><strong>E-mail de acesso:</strong> ${escaparHtml(email)}</p>
                             <p style="margin: 0; color: #2d3748; font-size: 13px;"><strong>Senha temporária:</strong> <span style="font-family: monospace; font-weight: bold; background-color: #e2e8f0; padding: 2px 6px; border-radius: 3px;">${senhaTemporaria}</span></p>
                         `,
-                        rodape: 'Recomendamos alterar sua senha após o primeiro acesso.'
+                        botao: base ? { texto: 'Entrar no Portaria Inteligente', url: `${base}/login.html` } : undefined,
+                        rodape: 'No primeiro acesso você vai criar sua senha. Se não esperava este e-mail, procure a secretaria da escola.'
                     })
                 });
             } catch (erroEmail) {
@@ -839,6 +864,7 @@ const usuariosController = {
 
             return res.status(201).json(resposta);
         } catch (error) {
+            if (error.status === 409) return res.status(409).json({ erro: error.message });
             if (error.code === 'ER_DUP_ENTRY') return res.status(409).json({ erro: 'CPF ou e-mail já cadastrado.' });
             console.error('Erro ao criar conta do responsável:', error);
             return res.status(500).json({ erro: 'Erro ao criar conta do responsável.' });

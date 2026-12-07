@@ -1,7 +1,9 @@
 // sessao.js — comportamentos de sessão comuns a todos os painéis:
 //  1) No PRIMEIRO acesso, leva o usuário à troca obrigatória de senha.
 //  2) Se a secretaria desativar o perfil durante uma sessão aberta, desloga na hora.
+//  3) Sem o aceite da versão atual do termo e da política (LGPD), volta ao login para aceitar.
 (function () {
+    let indoParaLogin = false;
     // ---------- 2) perfil desativado: qualquer resposta 403 { perfilDesativado } ----------
     const fetchOriginal = window.fetch.bind(window);
     window.fetch = async function (...args) {
@@ -26,6 +28,14 @@
                     localStorage.removeItem('token');
                     localStorage.removeItem('usuario');
                     await PIDialogo.avisar(corpo.erro || 'Este perfil foi desativado.');
+                    window.location.href = 'login.html';
+                }
+                // O aceite é pedido logo depois do login (login.html).
+                if (corpo && corpo.aceitarTermos && !indoParaLogin) {
+                    indoParaLogin = true;
+                    localStorage.removeItem('token');
+                    localStorage.removeItem('usuario');
+                    await PIDialogo.avisar('Para continuar, entre de novo e aceite o termo de uso e a política de privacidade.');
                     window.location.href = 'login.html';
                 }
             } catch (_) { /* resposta sem JSON: ignora */ }

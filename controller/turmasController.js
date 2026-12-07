@@ -72,9 +72,10 @@ const turmasController = {
     },
 
     apagar: async (req, res) => {
+        let turma = null;
         try {
             const id = Number(req.params.id);
-            const turma = await turmas.buscarPorId(id);
+            turma = await turmas.buscarPorId(id);
             if (!turma) return res.status(404).json({ erro: 'Turma não encontrada.' });
             const v = await turmas.contarVinculos(id);
             if (v.alunos || v.professores) {
@@ -85,6 +86,11 @@ const turmasController = {
             auditar(req, 'TURMA_APAGADA', { alvo_tipo: 'TURMA', alvo_id: id, descricao: `Removeu a turma ${turma.sala_turma} (${turma.turno})` });
             return res.json({ mensagem: `Turma ${turma.sala_turma} removida.` });
         } catch (error) {
+            // Turma vazia que já apareceu em avisos aos professores: a chave fk_com_turma não deixa
+            // apagar, para não perder esse histórico. Explica o motivo em vez de dar erro 500.
+            if (turma && (error.code === 'ER_ROW_IS_REFERENCED_2' || error.code === 'ER_ROW_IS_REFERENCED' || error.errno === 1451)) {
+                return res.status(409).json({ erro: `Turma com histórico: a turma ${turma.sala_turma} já aparece em avisos de saída enviados aos professores e não pode ser removida, para não apagar esse histórico.` });
+            }
             console.error('Erro ao remover turma:', error);
             return res.status(500).json({ erro: 'Erro ao remover turma' });
         }

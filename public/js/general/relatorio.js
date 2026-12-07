@@ -119,6 +119,9 @@
         $('agFora').textContent = num(a.foraDaEscola);
         $('agAtrasados').textContent = num(a.atrasados);
         $('agAtrasadosCaixa').classList.toggle('ativo', a.atrasados > 0);
+        // Saídas de dias anteriores sem retorno: à parte, só quando existem.
+        $('agAntigosQtd').textContent = num(a.abertosAntigos || 0);
+        $('agAntigos').style.display = a.abertosAntigos > 0 ? '' : 'none';
         $('relAtualizado').textContent = `atualizado às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
     }
 

@@ -36,9 +36,9 @@ test('atraso e não retorno avisam os quatro grupos e geram rastreabilidade', ()
     assert.match(ocorrencias, /NAO_RETORNOU/);
 });
 
-test('documento de validação com a Ivone não fixa responsabilidade institucional no software', () => {
-    const doc = ler('VALIDACAO_FLUXO_IVONE.md');
-    assert.match(doc, /Ivone/);
+test('documento de validação com a Helena não fixa responsabilidade institucional no software', () => {
+    const doc = ler('VALIDACAO_FLUXO_ESCOLA.md');
+    assert.match(doc, /Helena/);
     assert.match(doc, /A secretaria analisa e \*\*aprova ou recusa\*\*/);
     assert.match(doc, /responsabilidade institucional/);
 });

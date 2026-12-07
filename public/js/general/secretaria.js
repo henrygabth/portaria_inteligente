@@ -6,7 +6,7 @@ let pedidoSelecionado = null;
 // 1. GERENCIAMENTO DE TELAS E FORMULÁRIOS
 // ==========================================
 function mostrarTela(idTela) {
-    const telas = ['tela-inicio', 'tela-painel', 'tela-solicitacoes', 'tela-vincular', 'tela-alunos', 'tela-perfis', 'tela-historico', 'tela-mensagens', 'tela-equipe', 'tela-auditoria', 'tela-saude', 'tela-turmas'];
+    const telas = ['tela-inicio', 'tela-painel', 'tela-solicitacoes', 'tela-vincular', 'tela-alunos', 'tela-perfis', 'tela-historico', 'tela-mensagens', 'tela-equipe', 'tela-chat-professores', 'tela-auditoria', 'tela-saude', 'tela-turmas'];
     telas.forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
@@ -19,6 +19,7 @@ function mostrarTela(idTela) {
 
     if (window.PIChat) window.PIChat.aoMudarTela(idTela);
     if (window.PIEquipe) window.PIEquipe.aoMudarTela(idTela);
+    if (window.PIChatProf) window.PIChatProf.aoMudarTela(idTela);
     if (window.PIAdmin) window.PIAdmin.aoMudarTela(idTela);
 
     if (idTela === 'tela-painel') {
@@ -64,6 +65,7 @@ async function salvarVinculo(event) {
         telefone: document.getElementById('telefoneResponsavelVinculo').value.trim(),
         email: document.getElementById('emailNovoResponsavel').value.trim(),
         nome_aluno: document.getElementById('nomeAlunoVinculo').value.trim(),
+        rm: (document.getElementById('rmAluno')?.value || '').trim(),
         turma_id: document.getElementById('turmaVinculo').value,
         parentesco: document.getElementById('parentescoVinculo').value
     };
@@ -371,12 +373,12 @@ function abrirModalNegar(id) {
 function fecharModal() {
     const modal = document.getElementById('modalNegar');
     if (modal) modal.style.display = 'none';
-    const campoMotivo = document.getElementById('motivoNegativa');
+    const campoMotivo = document.getElementById('motivoRecusa');
     if (campoMotivo) campoMotivo.value = '';
 }
 
 function confirmarNegativa() {
-    const campoMotivo = document.getElementById('motivoNegativa');
+    const campoMotivo = document.getElementById('motivoRecusa');
     const motivo = campoMotivo ? campoMotivo.value.trim() : '';
     if (!motivo) {
         PIDialogo.avisar('Informe o motivo da negativa.');
@@ -480,6 +482,13 @@ const ROTULO_OCORRENCIA = {
 const ROTULO_CATEGORIA_ALERTA = {
     RESPONSAVEL: 'Responsável', SECRETARIA: 'Secretaria', PORTARIA: 'Portaria', PROFESSOR: 'Professor'
 };
+// Linha do tempo do pedido (seção 5.9): o que aconteceu em cada mudança de situação.
+function rotuloLinhaDoTempo(h) {
+    if (!h.status_anterior) return 'Solicitação criada';
+    if (h.status_novo === 'PENDENTE') return 'Voltou para a secretaria conferir';
+    if (h.status_novo === 'CONCLUIDA') return h.status_anterior === 'APROVADA' ? 'Liberado para ir para casa' : 'Retorno registrado';
+    return { APROVADA: 'Aprovada', RECUSADA: 'Recusada', EM_SAIDA: 'Saída registrada', CANCELADA: 'Cancelada' }[h.status_novo] || h.status_novo;
+}
 
 async function abrirOcorrencias(id) {
     const registro = historicoSecretariaCache.find(p => Number(p.pedidos_saida_id) === Number(id));
@@ -490,9 +499,12 @@ async function abrirOcorrencias(id) {
     modal.style.display = 'flex';
     conteudo.innerHTML = `<p><strong>${esc(aluno)}</strong></p><p>Carregando rastreabilidade...</p>`;
     try {
-        const resp = await fetch(`${API_URL}/pedidos/ocorrencias/${id}`, {
-            headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
-        });
+        const cabecalhos = { headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` } };
+        const [resp, linhaDoTempo] = await Promise.all([
+            fetch(`${API_URL}/pedidos/ocorrencias/${id}`, cabecalhos),
+            // Se a linha do tempo falhar, os alertas aparecem mesmo assim.
+            fetch(`${API_URL}/pedidos/historico/${id}`, cabecalhos).then(r => (r.ok ? r.json() : null)).catch(() => null)
+        ]);
         const dados = await resp.json();
         if (!resp.ok) throw new Error(dados.erro || 'Falha ao consultar rastreabilidade.');
         const ocorrencias = dados.ocorrencias || [];
@@ -504,7 +516,14 @@ async function abrirOcorrencias(id) {
                 <span>${esc(o.detalhe || '')}</span>
             </div>`).join('') : '<p>Nenhuma ocorrência automática registrada para este pedido.</p>';
         const blocoEnvios = envios.length ? `<div class="table-responsive" style="margin-top:12px;"><table class="history-table"><thead><tr><th>Evento</th><th>Grupo</th><th>Destino</th><th>Status</th><th>Enviado</th></tr></thead><tbody>${envios.map(e => `<tr><td>${esc(ROTULO_OCORRENCIA[e.tipo_evento] || e.tipo_evento)}</td><td>${esc(ROTULO_CATEGORIA_ALERTA[e.categoria] || e.categoria)}</td><td>${esc(e.email_destino)}</td><td>${esc(e.status)}</td><td>${formatarHorario(e.enviado_em)}</td></tr>`).join('')}</tbody></table></div>` : '<p>Nenhum e-mail de alerta registrado para este pedido.</p>';
-        conteudo.innerHTML = `<p><strong>${esc(aluno)}</strong></p><h3 style="margin-top:14px;">Ocorrências</h3>${blocoOcorrencias}<h3 style="margin-top:18px;">Avisos enviados / pendentes</h3>${blocoEnvios}`;
+        const blocoLinhaDoTempo = !Array.isArray(linhaDoTempo) ? '<p>Não foi possível carregar a linha do tempo.</p>'
+            : !linhaDoTempo.length ? '<p>Nenhuma mudança registrada para este pedido.</p>'
+            : linhaDoTempo.slice().reverse().map(h => `
+            <div style="padding:8px 0;border-bottom:1px solid #e5e7eb;">
+                <strong>${esc(rotuloLinhaDoTempo(h))}</strong> <small>${formatarHorario(h.data_mudanca)}${h.usuario_nome ? ` · ${esc(h.usuario_nome)}${ROTULO_TIPO_PERFIL[h.papel] ? ` (${ROTULO_TIPO_PERFIL[h.papel]})` : ''}` : ''}</small>
+                ${h.observacao ? `<br><span>${esc(h.observacao)}</span>` : ''}
+            </div>`).join('');
+        conteudo.innerHTML = `<p><strong>${esc(aluno)}</strong></p><h3 style="margin-top:14px;">Linha do tempo</h3>${blocoLinhaDoTempo}<h3 style="margin-top:18px;">Ocorrências</h3>${blocoOcorrencias}<h3 style="margin-top:18px;">Avisos enviados / pendentes</h3>${blocoEnvios}`;
     } catch (err) {
         conteudo.innerHTML = `<p style="color:#b42318;">${esc(err.message)}</p>`;
     }

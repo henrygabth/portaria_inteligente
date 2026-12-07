@@ -10,7 +10,8 @@ const paginas = fs.readdirSync(pub).filter(f => f.endsWith('.html'));
 test('toda tela carrega o menu de acessibilidade no <head>, sem defer', () => {
     for (const p of paginas) {
         const head = ler(p).split('</head>')[0];
-        assert.match(head, /<script src="\/js\/general\/acessibilidade\.js"><\/script>/, p);
+        // Com versão (?v=), para o celular não ficar com o arquivo velho em cache (E13).
+        assert.match(head, /<script src="\/js\/general\/acessibilidade\.js\?v=[\w.]+"><\/script>/, p);
         assert.match(head, /css\/acessibilidade\.css/, p);
         assert.match(head, /name="viewport"/, p);
         assert.match(ler(p), /<html lang="pt-BR"/i, p);

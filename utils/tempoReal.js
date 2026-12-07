@@ -10,9 +10,12 @@
 
 const MAX_CONEXOES_POR_USUARIO = 5;
 const INTERVALO_BATIDA_MS = 25000;
+const INTERVALO_REVALIDAR_MS = 60000;
 
 const clientes = new Map();   // id_usuario -> Set<cliente>
 let temporizador = null;
+let temporizadorRevalidar = null;
+let revalidando = false;
 
 function papelDe(usuario) { return String(usuario?.tipo_usuario || '').toUpperCase(); }
 
@@ -28,6 +31,7 @@ function remover(cliente) {
         if (!conjunto.size) clientes.delete(cliente.id);
     }
     if (!clientes.size && temporizador) { clearInterval(temporizador); temporizador = null; }
+    if (!clientes.size && temporizadorRevalidar) { clearInterval(temporizadorRevalidar); temporizadorRevalidar = null; }
     try { cliente.res.end(); } catch (_) { /* conexão já encerrada */ }
 }
 
@@ -45,6 +49,45 @@ function iniciarBatida() {
         }
     }, INTERVALO_BATIDA_MS);
     if (temporizador.unref) temporizador.unref();
+    // 9.1: perfil desativado, senha trocada ou conta excluída perde o tempo real em até 1 minuto,
+    // mesmo com o token ainda válido (e na hora quando a mudança passa por encerrarUsuario).
+    if (!temporizadorRevalidar) {
+        temporizadorRevalidar = setInterval(() => { revalidarConexoes().catch(() => {}); }, INTERVALO_REVALIDAR_MS);
+        if (temporizadorRevalidar.unref) temporizadorRevalidar.unref();
+    }
+}
+
+// Confere no banco cada usuário conectado: fecha as conexões de quem foi desativado, não existe
+// mais ou teve a senha trocada (token_versao diferente do token usado ao conectar).
+async function revalidarConexoes() {
+    if (revalidando || !clientes.size) return 0;
+    revalidando = true;
+    let fechadas = 0;
+    try {
+        const usuariosModel = require('../model/usuariosModel');
+        for (const [id, conjunto] of [...clientes.entries()]) {
+            let registro;
+            try { registro = await usuariosModel.buscarStatusPorId(id); }
+            catch (_) { continue; } // banco fora do ar: confere de novo na próxima rodada
+            for (const cliente of [...conjunto]) {
+                const valida = registro && usuariosModel.estaAtivo(registro) && Number(registro.token_versao || 0) === cliente.tv;
+                if (!valida) { remover(cliente); fechadas++; }
+            }
+        }
+    } finally {
+        revalidando = false;
+    }
+    return fechadas;
+}
+
+// Fecha na hora todas as conexões de um usuário (perfil desativado, senha trocada, conta excluída).
+// O navegador tenta reconectar e, com o token antigo, é levado ao login.
+function encerrarUsuario(idUsuario) {
+    const conjunto = clientes.get(Number(idUsuario));
+    if (!conjunto) return 0;
+    const total = conjunto.size;
+    for (const cliente of [...conjunto]) remover(cliente);
+    return total;
 }
 
 // Handler da rota. Exige req.usuario (preenchido pelo middleware auth).
@@ -59,7 +102,7 @@ function conectar(req, res) {
     });
     if (res.flushHeaders) res.flushHeaders();
 
-    const cliente = { id: Number(usuario.id_usuario), papel: papelDe(usuario), expira: Number(usuario.exp) || null, res };
+    const cliente = { id: Number(usuario.id_usuario), papel: papelDe(usuario), expira: Number(usuario.exp) || null, tv: Number(usuario.tv || 0), res };
     let conjunto = clientes.get(cliente.id);
     if (!conjunto) { conjunto = new Set(); clientes.set(cliente.id, conjunto); }
     // Muitas abas abertas: fecha a mais antiga em vez de acumular conexões.
@@ -109,6 +152,7 @@ function totalConexoes() {
 function encerrarTodos() {
     for (const conjunto of [...clientes.values()]) for (const c of [...conjunto]) remover(c);
     if (temporizador) { clearInterval(temporizador); temporizador = null; }
+    if (temporizadorRevalidar) { clearInterval(temporizadorRevalidar); temporizadorRevalidar = null; }
 }
 
-module.exports = { conectar, publicarParaUsuario, publicarParaPapeis, totalConexoes, encerrarTodos };
+module.exports = { conectar, publicarParaUsuario, publicarParaPapeis, totalConexoes, encerrarTodos, encerrarUsuario, revalidarConexoes };

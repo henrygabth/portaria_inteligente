@@ -59,11 +59,9 @@ document.getElementById('formConta').addEventListener('submit', async (e) => {
         novaSenha:  document.getElementById('novaSenha').value
     };
 
-    // Remove campos de senha vazios para não enviar desnecessariamente
-    if (!corpo.novaSenha) {
-        delete corpo.novaSenha;
-        delete corpo.senhaAtual;
-    }
+    // Remove campos de senha vazios. A senha atual confirma a troca de senha e também a de e-mail.
+    if (!corpo.novaSenha) delete corpo.novaSenha;
+    if (!corpo.senhaAtual) delete corpo.senhaAtual;
 
     try {
         const resposta = await fetch(`${API}/usuarios/conta`, {

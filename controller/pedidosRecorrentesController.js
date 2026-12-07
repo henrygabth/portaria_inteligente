@@ -4,6 +4,7 @@ const responsaveisAlunosModel = require('../model/responsaveisAlunosModel');
 const { gerarPedidosRecorrentesDoDia } = require('../utils/agendador');
 
 const DIAS_VALIDOS = [0, 1, 2, 3, 4, 5, 6];
+const HORA_VALIDA = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/; // HH:MM (o campo de hora do navegador)
 
 const pedidosRecorrentesController = {
     // PAI: cria o horário fixo ("toda segunda a sexta, saída 12h"). Aceita vários dias de uma vez
@@ -26,6 +27,12 @@ const pedidosRecorrentesController = {
             if (dias.some(d => !DIAS_VALIDOS.includes(d))) {
                 return res.status(400).json({ erro: "Dia da semana inválido." });
             }
+            if (!HORA_VALIDA.test(String(hora_saida)) || (hora_retorno && !HORA_VALIDA.test(String(hora_retorno)))) {
+                return res.status(400).json({ erro: "Horário inválido. Use o formato HH:MM." });
+            }
+            if (motivo !== undefined && motivo !== null && (typeof motivo !== 'string' || motivo.length > 255)) {
+                return res.status(400).json({ erro: "O motivo deve ter no máximo 255 caracteres." });
+            }
             if (hora_retorno && hora_retorno <= hora_saida) {
                 return res.status(400).json({ erro: "O horário de retorno deve ser depois do horário de saída." });
             }
@@ -38,7 +45,7 @@ const pedidosRecorrentesController = {
             const criados = [];
             let jaExistiam = 0;
             for (const dia of dias) {
-                if (await pedidosRecorrentes.existeIgual(aluno_id, usuario_id, dia, hora_saida)) {
+                if (await pedidosRecorrentes.existeIgual(aluno_id, dia, hora_saida)) {
                     jaExistiam++;
                     continue;
                 }
@@ -47,7 +54,7 @@ const pedidosRecorrentesController = {
             }
 
             if (criados.length === 0) {
-                return res.status(409).json({ erro: "Esse horário já está cadastrado para os dias escolhidos." });
+                return res.status(409).json({ erro: "Esse horário já está cadastrado para este aluno nos dias escolhidos (por você ou por outro responsável)." });
             }
 
             // Se um dos dias for HOJE e o horário ainda não passou, a solicitação de hoje

@@ -98,8 +98,9 @@ async function obterChaves() {
     return chavesEmMemoria;
 }
 
+// Contato informado aos serviços de push. Padrão: o e-mail público do projeto (seção 15 da especificação).
 function contato() {
-    const email = process.env.PUSH_CONTATO || process.env.EMAIL_REMETENTE || process.env.EMAIL_USER || 'contato@portariainteligente.app';
+    const email = process.env.PUSH_CONTATO || process.env.EMAIL_REMETENTE || process.env.EMAIL_USER || 'portariainteligente950@gmail.com';
     return /^mailto:|^https:/.test(email) ? email : `mailto:${email}`;
 }
 

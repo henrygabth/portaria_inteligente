@@ -6,6 +6,19 @@
 // É seguro rodar toda vez: só cria/altera o que ainda não existe.
 const db = require('../config/banco');
 
+// Cada etapa (tabela, coluna ou ajuste) tem o próprio try/catch: se uma falhar, o erro é
+// registrado com o nome dela e as seguintes continuam. Antes, um único try/catch fazia um erro
+// no meio impedir todas as migrações que vinham depois.
+let falhas = [];
+function registrarFalha(etapa, err) {
+    falhas.push(etapa);
+    console.error(`[migrar] Falha na etapa "${etapa}": ${err.message}`);
+}
+// Para os ajustes com mais de um comando (ex.: cria a coluna e acerta os dados antigos).
+async function etapa(nome, fn) {
+    try { await fn(); } catch (err) { registrarFalha(nome, err); }
+}
+
 async function tabelaExiste(tabela) {
     const [rows] = await db.query(
         `SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1`,
@@ -23,73 +36,90 @@ async function colunaInfo(tabela, coluna) {
     return rows[0] || null;
 }
 
-// Retorna true se a coluna foi criada agora.
+// Retorna true se a coluna foi criada agora (false se já existia ou se não deu para criar).
 async function garantirColuna(tabela, coluna, definicao) {
-    if (!(await tabelaExiste(tabela))) return false;
-    if (await colunaInfo(tabela, coluna)) return false;
-    await db.query(`ALTER TABLE \`${tabela}\` ADD COLUMN \`${coluna}\` ${definicao}`);
-    console.log(`[migrar] Coluna criada: ${tabela}.${coluna}`);
-    return true;
+    try {
+        if (!(await tabelaExiste(tabela))) return false;
+        if (await colunaInfo(tabela, coluna)) return false;
+        await db.query(`ALTER TABLE \`${tabela}\` ADD COLUMN \`${coluna}\` ${definicao}`);
+        console.log(`[migrar] Coluna criada: ${tabela}.${coluna}`);
+        return true;
+    } catch (err) {
+        registrarFalha(`coluna ${tabela}.${coluna}`, err);
+        return false;
+    }
 }
 
 // Acrescenta um valor novo a um ENUM existente (sem tirar nenhum). Só altera se faltar;
 // o valor novo vai para o fim da lista, então os dados já gravados não são tocados.
 async function garantirValorEnum(tabela, coluna, valores, novo) {
-    if (!(await tabelaExiste(tabela))) return;
-    const info = await colunaInfo(tabela, coluna);
-    if (!info || String(info.COLUMN_TYPE || '').toUpperCase().includes(`'${novo}'`)) return;
     try {
+        if (!(await tabelaExiste(tabela))) return;
+        const info = await colunaInfo(tabela, coluna);
+        if (!info || String(info.COLUMN_TYPE || '').toUpperCase().includes(`'${novo}'`)) return;
         await db.query(`ALTER TABLE \`${tabela}\` MODIFY COLUMN \`${coluna}\` ENUM(${valores.map(v => `'${v}'`).join(',')}) NOT NULL`);
         console.log(`[migrar] ${tabela}.${coluna} atualizado com ${novo}.`);
     } catch (err) {
         // Não derruba o resto da migração; o SQL manual está em database/migration_casa_chat_up.sql.
-        console.error(`[migrar] Não foi possível atualizar ${tabela}.${coluna}: ${err.message}`);
+        registrarFalha(`${tabela}.${coluna} com ${novo}`, err);
     }
 }
 
 async function garantirIndiceUnico(tabela, nome, colunas) {
-    if (!(await tabelaExiste(tabela))) return;
-    const [rows] = await db.query(
-        `SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1`,
-        [tabela, nome]
-    );
-    if (rows.length) return;
     try {
+        if (!(await tabelaExiste(tabela))) return;
+        const [rows] = await db.query(
+            `SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1`,
+            [tabela, nome]
+        );
+        if (rows.length) return;
         await db.query(`ALTER TABLE \`${tabela}\` ADD UNIQUE KEY \`${nome}\` ${colunas}`);
         console.log(`[migrar] Índice criado: ${tabela}.${nome}`);
     } catch (err) {
-        console.error(`[migrar] Não foi possível criar o índice ${tabela}.${nome}: ${err.message}`);
+        registrarFalha(`índice ${tabela}.${nome}`, err);
     }
 }
 
 async function garantirIndice(tabela, nome, colunas) {
-    if (!(await tabelaExiste(tabela))) return;
-    const [rows] = await db.query(
-        `SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1`,
-        [tabela, nome]
-    );
-    if (rows.length) return;
     try {
+        if (!(await tabelaExiste(tabela))) return;
+        const [rows] = await db.query(
+            `SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1`,
+            [tabela, nome]
+        );
+        if (rows.length) return;
         await db.query(`ALTER TABLE \`${tabela}\` ADD KEY \`${nome}\` ${colunas}`);
         console.log(`[migrar] Índice criado: ${tabela}.${nome}`);
     } catch (err) {
-        console.error(`[migrar] Não foi possível criar o índice ${tabela}.${nome}: ${err.message}`);
+        registrarFalha(`índice ${tabela}.${nome}`, err);
     }
 }
 
 async function criarTabelaSePreciso(nome, sqlComFk, sqlSemFk) {
-    if (await tabelaExiste(nome)) return;
     try {
-        await db.query(sqlComFk);
+        if (await tabelaExiste(nome)) return;
+        try {
+            await db.query(sqlComFk);
+        } catch (err) {
+            // Se a chave estrangeira não puder ser criada (tipos/engine diferentes), cria sem ela.
+            console.warn(`[migrar] ${nome}: criando sem chaves estrangeiras (${err.message})`);
+            await db.query(sqlSemFk);
+        }
+        console.log(`[migrar] Tabela criada: ${nome}`);
     } catch (err) {
-        // Se a chave estrangeira não puder ser criada (tipos/engine diferentes), cria sem ela.
-        console.warn(`[migrar] ${nome}: criando sem chaves estrangeiras (${err.message})`);
-        await db.query(sqlSemFk);
+        registrarFalha(`tabela ${nome}`, err);
     }
-    console.log(`[migrar] Tabela criada: ${nome}`);
 }
 
 async function migrar() {
+    falhas = [];
+    // Sem conexão com o banco não adianta tentar etapa por etapa: registra uma vez e sai.
+    try {
+        await db.query('SELECT 1');
+    } catch (err) {
+        console.error('[migrar] Erro ao conferir a estrutura do banco:', err.message);
+        return ['conexão com o banco'];
+    }
     try {
         // --- tabelas ---------------------------------------------------------
         await criarTabelaSePreciso('responsaveis_alunos',
@@ -140,26 +170,32 @@ async function migrar() {
 
         // --- usuarios ---------------------------------------------------------
         // Garante que instalações antigas aceitem o novo perfil PROFESSOR.
-        const tipoUsuario = await colunaInfo('usuarios', 'tipo_usuario');
-        if (tipoUsuario) {
-            const tipo = String(tipoUsuario.COLUMN_TYPE || '').toUpperCase();
-            if (!tipo.includes("'PROFESSOR'")) {
-                await db.query(`ALTER TABLE usuarios MODIFY COLUMN tipo_usuario
-                    ENUM('PAI','SECRETARIA','PORTARIA','PORTEIRO','ADMIN','PROFESSOR') NOT NULL`);
-                console.log('[migrar] usuarios.tipo_usuario atualizado com PROFESSOR.');
+        await etapa('usuarios.tipo_usuario com PROFESSOR', async () => {
+            const tipoUsuario = await colunaInfo('usuarios', 'tipo_usuario');
+            if (tipoUsuario) {
+                const tipo = String(tipoUsuario.COLUMN_TYPE || '').toUpperCase();
+                if (!tipo.includes("'PROFESSOR'")) {
+                    await db.query(`ALTER TABLE usuarios MODIFY COLUMN tipo_usuario
+                        ENUM('PAI','SECRETARIA','PORTARIA','PORTEIRO','ADMIN','PROFESSOR') NOT NULL`);
+                    console.log('[migrar] usuarios.tipo_usuario atualizado com PROFESSOR.');
+                }
             }
-        }
+        });
 
         // primeiro_acesso: 1 até o usuário fazer o primeiro login (quando o sistema
         // sugere trocar a senha). Ao criar a coluna, quem já existe é marcado como
         // 0 para não receber o aviso retroativamente.
-        const criouPrimeiroAcesso = await garantirColuna('usuarios', 'primeiro_acesso', 'TINYINT(1) NOT NULL DEFAULT 1');
-        if (criouPrimeiroAcesso) {
-            await db.query('UPDATE usuarios SET primeiro_acesso = 0');
-        }
+        await etapa('usuarios.primeiro_acesso', async () => {
+            const criouPrimeiroAcesso = await garantirColuna('usuarios', 'primeiro_acesso', 'TINYINT(1) NOT NULL DEFAULT 1');
+            if (criouPrimeiroAcesso) {
+                await db.query('UPDATE usuarios SET primeiro_acesso = 0');
+            }
+        });
         // status: '1' = perfil ativo, '0' = perfil desativado (sem acesso ao sistema).
-        await garantirColuna('usuarios', 'status', "VARCHAR(20) DEFAULT '1'");
-        await db.query("UPDATE usuarios SET status = '1' WHERE status IS NULL OR status = ''");
+        await etapa('usuarios.status', async () => {
+            await garantirColuna('usuarios', 'status', "VARCHAR(20) DEFAULT '1'");
+            await db.query("UPDATE usuarios SET status = '1' WHERE status IS NULL OR status = ''");
+        });
 
         // --- colunas de pedidos_saida ----------------------------------------
         await garantirColuna('pedidos_saida', 'aluno_id', 'INT NULL');
@@ -175,22 +211,26 @@ async function migrar() {
 
         // Aviso "aluno não voltou" enviado aos pais. Ao criar a coluna, marca os
         // pedidos antigos como já avisados para não disparar e-mails de datas passadas.
-        const criouAvisoPais = await garantirColuna('pedidos_saida', 'aviso_pais_atraso_enviado', 'TINYINT(1) NOT NULL DEFAULT 0');
-        if (criouAvisoPais) {
-            await db.query('UPDATE pedidos_saida SET aviso_pais_atraso_enviado = 1');
-        }
+        await etapa('pedidos_saida.aviso_pais_atraso_enviado', async () => {
+            const criouAvisoPais = await garantirColuna('pedidos_saida', 'aviso_pais_atraso_enviado', 'TINYINT(1) NOT NULL DEFAULT 0');
+            if (criouAvisoPais) {
+                await db.query('UPDATE pedidos_saida SET aviso_pais_atraso_enviado = 1');
+            }
+        });
 
         // --- status com todos os valores usados pelo fluxo --------------------
-        const status = await colunaInfo('pedidos_saida', 'status');
-        if (status) {
-            const valores = ['PENDENTE', 'APROVADA', 'RECUSADA', 'EM_SAIDA', 'CONCLUIDA', 'CANCELADA'];
-            const tipo = String(status.COLUMN_TYPE || '').toUpperCase();
-            if (valores.some(v => !tipo.includes(`'${v}'`))) {
-                await db.query(`ALTER TABLE pedidos_saida MODIFY COLUMN status
-                    ENUM('PENDENTE','APROVADA','RECUSADA','EM_SAIDA','CONCLUIDA','CANCELADA') NOT NULL DEFAULT 'PENDENTE'`);
-                console.log('[migrar] Coluna pedidos_saida.status atualizada com todos os status.');
+        await etapa('pedidos_saida.status com todos os status', async () => {
+            const status = await colunaInfo('pedidos_saida', 'status');
+            if (status) {
+                const valores = ['PENDENTE', 'APROVADA', 'RECUSADA', 'EM_SAIDA', 'CONCLUIDA', 'CANCELADA'];
+                const tipo = String(status.COLUMN_TYPE || '').toUpperCase();
+                if (valores.some(v => !tipo.includes(`'${v}'`))) {
+                    await db.query(`ALTER TABLE pedidos_saida MODIFY COLUMN status
+                        ENUM('PENDENTE','APROVADA','RECUSADA','EM_SAIDA','CONCLUIDA','CANCELADA') NOT NULL DEFAULT 'PENDENTE'`);
+                    console.log('[migrar] Coluna pedidos_saida.status atualizada com todos os status.');
+                }
             }
-        }
+        });
 
         // --- tabelas do fluxo de professores e alertas -----------------------
         await criarTabelaSePreciso('professores_turmas',
@@ -292,15 +332,17 @@ async function migrar() {
 
         // Instalações anteriores só tinham os tipos de atraso na fila de e-mails.
         // Agora saída e retorno também avisam todos os grupos.
-        const tipoAlerta = await colunaInfo('alertas_email_envios', 'tipo_evento');
-        if (tipoAlerta) {
-            const tipo = String(tipoAlerta.COLUMN_TYPE || '').toUpperCase();
-            if (!tipo.includes("'SAIDA'") || !tipo.includes("'RETORNO'")) {
-                await db.query(`ALTER TABLE alertas_email_envios MODIFY COLUMN tipo_evento
-                    ENUM('SAIDA','RETORNO','ATRASADO','NAO_RETORNOU','CHEGOU_ATRASADO') NOT NULL`);
-                console.log('[migrar] alertas_email_envios.tipo_evento atualizado com SAIDA e RETORNO.');
+        await etapa('alertas_email_envios.tipo_evento com SAIDA e RETORNO', async () => {
+            const tipoAlerta = await colunaInfo('alertas_email_envios', 'tipo_evento');
+            if (tipoAlerta) {
+                const tipo = String(tipoAlerta.COLUMN_TYPE || '').toUpperCase();
+                if (!tipo.includes("'SAIDA'") || !tipo.includes("'RETORNO'")) {
+                    await db.query(`ALTER TABLE alertas_email_envios MODIFY COLUMN tipo_evento
+                        ENUM('SAIDA','RETORNO','ATRASADO','NAO_RETORNOU','CHEGOU_ATRASADO') NOT NULL`);
+                    console.log('[migrar] alertas_email_envios.tipo_evento atualizado com SAIDA e RETORNO.');
+                }
             }
-        }
+        });
 
         await criarTabelaSePreciso('ocorrencias_pedidos',
             `CREATE TABLE ocorrencias_pedidos (
@@ -398,11 +440,13 @@ async function migrar() {
         await garantirIndiceUnico('chat_mensagens', 'uq_chat_remetente_uuid', '(remetente_id, client_uuid)');
 
         // --- alunos.data_nascimento opcional ---------------------------------
-        const nasc = await colunaInfo('alunos', 'data_nascimento');
-        if (nasc && nasc.IS_NULLABLE === 'NO') {
-            await db.query('ALTER TABLE alunos MODIFY COLUMN data_nascimento DATE NULL');
-            console.log('[migrar] alunos.data_nascimento agora é opcional.');
-        }
+        await etapa('alunos.data_nascimento opcional', async () => {
+            const nasc = await colunaInfo('alunos', 'data_nascimento');
+            if (nasc && nasc.IS_NULLABLE === 'NO') {
+                await db.query('ALTER TABLE alunos MODIFY COLUMN data_nascimento DATE NULL');
+                console.log('[migrar] alunos.data_nascimento agora é opcional.');
+            }
+        });
 
         // --- segurança: versão do token -------------------------------------
         // Aumenta a cada troca de senha: sessões abertas e links de redefinição antigos
@@ -412,9 +456,11 @@ async function migrar() {
         // --- aviso por e-mail de mensagem não lida no chat ---------------------
         // email_avisado: 1 quando o destinatário já recebeu e-mail sobre esta mensagem.
         // Ao criar a coluna, as mensagens antigas ficam como avisadas (sem e-mail retroativo).
-        if (await garantirColuna('chat_mensagens', 'email_avisado', 'TINYINT(1) NOT NULL DEFAULT 0')) {
-            await db.query('UPDATE chat_mensagens SET email_avisado = 1');
-        }
+        await etapa('chat_mensagens.email_avisado', async () => {
+            if (await garantirColuna('chat_mensagens', 'email_avisado', 'TINYINT(1) NOT NULL DEFAULT 0')) {
+                await db.query('UPDATE chat_mensagens SET email_avisado = 1');
+            }
+        });
         // Último e-mail de aviso por conversa e direção (no máximo um a cada 30 minutos).
         await criarTabelaSePreciso('chat_avisos_email',
             `CREATE TABLE chat_avisos_email (
@@ -469,15 +515,71 @@ async function migrar() {
                 atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
 
+        // --- chat entre professor e secretaria ----------------------------------
+        // Uma conversa por professor (professor_id); "de" diz quem escreveu e "lida"
+        // indica se o OUTRO lado já viu a mensagem.
+        await criarTabelaSePreciso('chat_professores',
+            `CREATE TABLE chat_professores (
+                mensagem_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                professor_id INT NOT NULL,
+                remetente_id INT NOT NULL,
+                de ENUM('PROFESSOR','SECRETARIA') NOT NULL,
+                texto VARCHAR(1000) NOT NULL,
+                criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                lida TINYINT(1) NOT NULL DEFAULT 0,
+                lida_em DATETIME NULL,
+                client_uuid VARCHAR(40) NULL,
+                email_avisado TINYINT(1) NOT NULL DEFAULT 0,
+                UNIQUE KEY uq_chatprof_remetente_uuid (remetente_id, client_uuid),
+                KEY idx_chatprof_conversa (professor_id, mensagem_id),
+                KEY idx_chatprof_nao_lidas (de, lida),
+                CONSTRAINT fk_chatprof_professor FOREIGN KEY (professor_id) REFERENCES usuarios(id_usuario) ON DELETE CASCADE,
+                CONSTRAINT fk_chatprof_remetente FOREIGN KEY (remetente_id) REFERENCES usuarios(id_usuario) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+            `CREATE TABLE chat_professores (
+                mensagem_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                professor_id INT NOT NULL,
+                remetente_id INT NOT NULL,
+                de ENUM('PROFESSOR','SECRETARIA') NOT NULL,
+                texto VARCHAR(1000) NOT NULL,
+                criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                lida TINYINT(1) NOT NULL DEFAULT 0,
+                lida_em DATETIME NULL,
+                client_uuid VARCHAR(40) NULL,
+                email_avisado TINYINT(1) NOT NULL DEFAULT 0,
+                UNIQUE KEY uq_chatprof_remetente_uuid (remetente_id, client_uuid),
+                KEY idx_chatprof_conversa (professor_id, mensagem_id),
+                KEY idx_chatprof_nao_lidas (de, lida)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+        // Último e-mail de aviso por conversa e direção (no máximo um a cada 30 minutos).
+        await criarTabelaSePreciso('chat_professores_avisos',
+            `CREATE TABLE chat_professores_avisos (
+                professor_id INT NOT NULL,
+                direcao ENUM('PARA_PROFESSOR','PARA_SECRETARIA') NOT NULL,
+                enviado_em DATETIME NOT NULL,
+                PRIMARY KEY (professor_id, direcao),
+                FOREIGN KEY (professor_id) REFERENCES usuarios(id_usuario) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+            `CREATE TABLE chat_professores_avisos (
+                professor_id INT NOT NULL,
+                direcao ENUM('PARA_PROFESSOR','PARA_SECRETARIA') NOT NULL,
+                enviado_em DATETIME NOT NULL,
+                PRIMARY KEY (professor_id, direcao)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+
         // Índice que acelera a fila de e-mails (pendentes mais antigos primeiro).
         await garantirIndice('alertas_email_envios', 'idx_alertas_fila', '(status, criado_em)');
 
         await migrarRecursosSeguranca();
-
-        console.log('[migrar] Estrutura do banco conferida.');
     } catch (err) {
-        console.error('[migrar] Erro ao conferir a estrutura do banco:', err.message);
+        registrarFalha('estrutura do banco', err);
     }
+    if (falhas.length) {
+        console.error(`[migrar] Estrutura do banco conferida com ${falhas.length} falha(s): ${falhas.join('; ')}. As demais etapas rodaram.`);
+    } else {
+        console.log('[migrar] Estrutura do banco conferida.');
+    }
+    return falhas;
 }
 
 // Notificações no celular, auditoria, login em duas etapas, backup e LGPD.

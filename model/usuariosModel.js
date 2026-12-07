@@ -41,8 +41,8 @@ const usuariosModel = {
         return rows[0] ? rows[0].senha : null;
     },
 
-    cadastrar: async (nome, cpf, email, telefone, senhaHash, tipo_usuario, status) => {
-        const [result] = await db.query(
+    cadastrar: async (nome, cpf, email, telefone, senhaHash, tipo_usuario, status, conn = db) => {
+        const [result] = await conn.query(
             'INSERT INTO usuarios (nome, cpf, email, telefone, senha, tipo_usuario, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
             [nome, cpf, email, telefone, senhaHash, tipo_usuario, status]
         );
@@ -138,8 +138,9 @@ const usuariosModel = {
         // (a migração roda logo depois que o servidor sobe).
         const [rows] = await db.query('SELECT * FROM usuarios WHERE id_usuario = ?', [id]);
         if (!rows[0]) return null;
-        const { status, tipo_usuario, token_versao, primeiro_acesso } = rows[0];
-        return { status, tipo_usuario, token_versao: token_versao || 0, primeiro_acesso: Number(primeiro_acesso) || 0 };
+        const { status, tipo_usuario, token_versao, primeiro_acesso, termos_versao } = rows[0];
+        // termos_versao: null = ainda não aceitou; undefined = coluna ainda não existe.
+        return { status, tipo_usuario, token_versao: token_versao || 0, primeiro_acesso: Number(primeiro_acesso) || 0, termos_versao };
     },
 
     // LGPD: guarda quando e qual versão do termo/política a pessoa aceitou.
@@ -158,11 +159,18 @@ const usuariosModel = {
                 FROM responsaveis_alunos ra JOIN alunos a ON a.aluno_id = ra.aluno_id LEFT JOIN turmas t ON t.id_turma = a.turma_id
                 WHERE ra.usuario_id = ?`, [id]),
             solicitacoes_de_saida: await q(`SELECT pedidos_saida_id AS pedido, nome_aluno AS aluno, motivo, tipo, status,
+                observacoes, observacao AS observacao_da_escola,
                 hora_prevista_saida, hora_prevista_retorno, hora_saida_real, hora_retorno_real, data_criacao
                 FROM pedidos_saida WHERE solicitante_id = ? ORDER BY data_criacao DESC`, [id]),
+            linha_do_tempo_das_solicitacoes: await q(`SELECT h.pedido_id AS pedido, h.status_anterior, h.status_novo, h.observacao, h.data_mudanca
+                FROM historico_pedidos h JOIN pedidos_saida p ON p.pedidos_saida_id = h.pedido_id
+                WHERE p.solicitante_id = ? ORDER BY h.data_mudanca, h.id_historico`, [id]),
             horarios_fixos: await q(`SELECT dia_semana, hora_saida, hora_retorno, motivo, ativo FROM pedidos_recorrentes WHERE usuario_id = ?`, [id]),
             mensagens_com_a_secretaria: await q(`SELECT de, texto, criado_em FROM chat_mensagens WHERE responsavel_id = ? ORDER BY criado_em`, [id]),
             aparelhos_com_notificacao: await q('SELECT aparelho, criado_em, ultimo_envio FROM push_inscricoes WHERE usuario_id = ?', [id]),
+            aparelhos_confiaveis: await q('SELECT aparelho, criado_em, expira_em FROM dispositivos_confiaveis WHERE usuario_id = ?', [id]),
+            emails_de_aviso_enviados: conta?.email ? await q(`SELECT pedido_id AS pedido, tipo_evento, status, criado_em, enviado_em
+                FROM alertas_email_envios WHERE email_destino = ? ORDER BY criado_em DESC`, [conta.email]) : [],
             registro_de_acessos_e_acoes: await q(`SELECT criado_em, acao, descricao, ip FROM auditoria WHERE usuario_id = ? ORDER BY auditoria_id DESC LIMIT 1000`, [id])
         };
     },
@@ -176,11 +184,18 @@ const usuariosModel = {
     // alunos fica, sem identificar o responsável, porque a escola precisa dele (segurança do aluno).
     anonimizar: async (id, senhaAleatoriaHash) => {
         const conn = await db.getConnection();
+        // Tabelas de módulos opcionais podem não existir em instalações antigas.
+        const tolerante = async (sql, p) => { try { await conn.query(sql, p); } catch (e) { if (e.code !== 'ER_NO_SUCH_TABLE') throw e; } };
         try {
             await conn.beginTransaction();
+            // Nome e e-mail de antes: saem também da auditoria e do registro de e-mails de alerta (abaixo).
+            const [[antes] = []] = await conn.query('SELECT nome, email FROM usuarios WHERE id_usuario = ? FOR UPDATE', [id]);
+            const [vinculos] = await conn.query('SELECT aluno_id FROM responsaveis_alunos WHERE usuario_id = ?', [id]);
+            const REMOVIDO = 'Titular removido';
+            const emailRemovido = `removido-${id}@removido.invalid`;
             await conn.query(`UPDATE usuarios SET nome = 'Titular removido', cpf = ?, email = ?, telefone = NULL, senha = ?,
                 status = '0', excluido_em = NOW(), token_versao = COALESCE(token_versao, 0) + 1 WHERE id_usuario = ?`,
-            [`REM-${id}`, `removido-${id}@removido.invalid`, senhaAleatoriaHash, id]);
+            [`REM-${id}`, emailRemovido, senhaAleatoriaHash, id]);
             for (const sql of [
                 'DELETE FROM responsaveis_alunos WHERE usuario_id = ?',
                 'DELETE FROM pedidos_recorrentes WHERE usuario_id = ?',
@@ -190,6 +205,25 @@ const usuariosModel = {
                 'DELETE FROM login_codigos WHERE usuario_id = ?'
             ]) { try { await conn.query(sql, [id]); } catch (e) { if (e.code !== 'ER_NO_SUCH_TABLE') throw e; } }
             await conn.query("UPDATE pedidos_saida SET observacoes = NULL WHERE solicitante_id = ?", [id]);
+            // E-mails de alerta para o titular: o endereço sai do registro (e o que ainda estava na fila não é enviado).
+            if (antes?.email) {
+                await tolerante(`UPDATE alertas_email_envios SET email_destino = ?, ultimo_erro = NULL,
+                    status = IF(status IN ('PENDENTE','ENVIANDO'), 'DESCARTADO', status) WHERE email_destino = ?`, [emailRemovido, antes.email]);
+            }
+            // Auditoria: só recebe INSERT; a exceção é esta, pela LGPD. Nome e e-mail do titular saem dos registros.
+            await tolerante('UPDATE auditoria SET usuario_nome = ? WHERE usuario_id = ?', [REMOVIDO, id]);
+            if (antes?.nome) {
+                await tolerante(`UPDATE auditoria SET descricao = REPLACE(descricao, ?, ?)
+                    WHERE (usuario_id = ? OR (alvo_tipo = 'USUARIO' AND alvo_id = ?)) AND descricao LIKE ?`, [antes.nome, REMOVIDO, id, id, `%${antes.nome}%`]);
+                if (vinculos.length) {
+                    await tolerante(`UPDATE auditoria SET descricao = REPLACE(descricao, ?, ?)
+                        WHERE acao = 'RESPONSAVEL_VINCULADO' AND alvo_tipo = 'ALUNO' AND alvo_id IN (?) AND descricao LIKE ?`,
+                    [`conta de ${antes.nome}`, `conta de ${REMOVIDO}`, vinculos.map(v => v.aluno_id), `%conta de ${antes.nome}%`]);
+                }
+            }
+            if (antes?.email) {
+                await tolerante('UPDATE auditoria SET descricao = REPLACE(descricao, ?, ?) WHERE descricao LIKE ?', [antes.email, 'e-mail removido', `%${antes.email}%`]);
+            }
             await conn.commit();
         } catch (err) { await conn.rollback(); throw err; }
         finally { conn.release(); }

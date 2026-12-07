@@ -3,6 +3,8 @@ const usuarios = require('../model/usuariosModel');
 const bcrypt = require('bcrypt');
 const db = require('../config/banco');
 const { validarSenha } = require('../utils/seguranca');
+const { formatarCPF, formatarTelefone } = require('../utils/formatadores');
+const { registrar: auditar } = require('../utils/auditoria');
 
 function tratarErro(res, err) {
     if (err.status) return res.status(err.status).json({ erro: err.message });
@@ -53,12 +55,16 @@ module.exports = {
     criar: async (req, res) => {
         const { nome, cpf, telefone, email, senha, turmas } = req.body || {};
         const ids = validarTurmas(turmas);
-        if (!ids || !String(nome || '').trim() || String(nome).length > 150 ||
+        // Professor nasce com pelo menos uma turma (seção 5.7).
+        if (Array.isArray(turmas) && turmas.length === 0) {
+            return res.status(400).json({ erro: 'Escolha pelo menos uma turma para o professor.' });
+        }
+        if (!ids || ids.length === 0 || !String(nome || '').trim() || String(nome).length > 150 ||
             !/^\d{11}$/.test(String(cpf || '').replace(/\D/g, '')) ||
             !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '')) || String(email).length > 150 ||
             typeof senha !== 'string' || senha.length < 8 || senha.length > 72 ||
             String(telefone || '').length > 20) {
-            return res.status(400).json({ erro: 'Informe nome, CPF de 11 dígitos, e-mail, senha de 8 a 72 caracteres e turmas válidas.' });
+            return res.status(400).json({ erro: 'Informe nome, CPF de 11 dígitos, e-mail, senha de 8 a 72 caracteres e pelo menos uma turma válida.' });
         }
         const problemaSenha = validarSenha(senha);
         if (problemaSenha) return res.status(400).json({ erro: problemaSenha });
@@ -72,9 +78,10 @@ module.exports = {
             }
             const [resultado] = await conn.query(`INSERT INTO usuarios
               (nome, cpf, email, telefone, senha, tipo_usuario, status) VALUES (?, ?, ?, ?, ?, 'PROFESSOR', '1')`,
-            [nome.trim(), String(cpf).replace(/\D/g, ''), String(email).trim().toLowerCase(), telefone || null, hash]);
+            [nome.trim(), formatarCPF(cpf), String(email).trim().toLowerCase(), telefone ? formatarTelefone(telefone) : null, hash]);
             for (const turma of ids) await conn.query('INSERT INTO professores_turmas (professor_id, turma_id) VALUES (?, ?)', [resultado.insertId, turma]);
             await conn.commit();
+            auditar(req, 'USUARIO_CRIADO', { alvo_tipo: 'USUARIO', alvo_id: resultado.insertId, descricao: `Cadastrou o professor ${nome.trim()} (${ids.length} turma${ids.length > 1 ? 's' : ''})` });
             try { await professores.sincronizarPedidosDoDia(ids); }
             catch (e) { console.error('[professores] Falha ao sincronizar comunicados do dia:', e.message); }
             res.status(201).json({ mensagem: 'Professor cadastrado e vinculado às turmas.', id_usuario: resultado.insertId });

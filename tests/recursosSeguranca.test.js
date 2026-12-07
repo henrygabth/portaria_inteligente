@@ -10,7 +10,12 @@ const Module = require('node:module');
 const { Writable } = require('node:stream');
 const zlib = require('node:zlib');
 const raiz = path.join(__dirname, '..');
+// E27: o servidor roda no fuso da escola (o index.js fixa process.env.TZ): o teste faz o mesmo, para
+// não depender do fuso do computador (com TZ=UTC o horário dos avisos saía 3 h diferente).
+process.env.TZ = 'America/Sao_Paulo';
 const ler = f => fs.readFileSync(path.join(raiz, f), 'utf8');
+// O nome da instituição de ensino não é escrito aqui: tests/apoio/nomesProibidos.js guarda só o hash dele.
+const { encontrar } = require('./apoio/nomesProibidos');
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'segredo-de-teste';
 delete process.env.DOIS_FATORES;
 
@@ -21,7 +26,6 @@ const fakes = {
         verify: (token) => JSON.parse(Buffer.from(String(token).slice(4), 'base64url').toString())
     },
     bcrypt: { hash: async s => '$2b$h:' + s, compare: async (s, h) => h === '$2b$h:' + s },
-    'google-auth-library': { OAuth2Client: class {} },
     nodemailer: { createTransport: () => ({ sendMail: async () => ({}) }) }
 };
 const resolverOriginal = Module._resolveFilename;
@@ -46,7 +50,8 @@ const auditados = [];
 mock('config/banco.js', { query: async () => [[]], getConnection: async () => ({ beginTransaction() {}, query: async () => [[]], commit() {}, rollback() {}, release() {} }) });
 mock('model/auditoriaModel.js', { inserir: async l => { auditados.push(l); } });
 const emails = [];
-mock('utils/email.js', { enviarEmail: async o => { emails.push(o); } });
+let falharEmail = false; // D7: simula o Brevo fora do ar
+mock('utils/email.js', { enviarEmail: async o => { if (falharEmail) throw new Error('e-mail fora do ar'); emails.push(o); } });
 mock('utils/verificarEmail.js', { verificarEmail: async () => ({ valido: true }) });
 const esperar = () => new Promise(r => setImmediate(() => setImmediate(r)));
 
@@ -205,7 +210,7 @@ test('importação: rota só para secretaria/admin, com limite de 1 MB', () => {
 // ================================================================== AUDITORIA
 test('auditoria: registra em segundo plano e nunca derruba a operação', async () => {
     const { registrar } = require(path.join(raiz, 'utils/auditoria.js'));
-    registrar({ usuario: { id_usuario: 2, nome: 'Ivone', tipo_usuario: 'secretaria' }, ip: '10.0.0.1' }, 'PEDIDO_APROVADO', { alvo_tipo: 'PEDIDO', alvo_id: 48 });
+    registrar({ usuario: { id_usuario: 2, nome: 'Helena', tipo_usuario: 'secretaria' }, ip: '10.0.0.1' }, 'PEDIDO_APROVADO', { alvo_tipo: 'PEDIDO', alvo_id: 48 });
     await esperar();
     const l = auditados.at(-1);
     assert.equal(l.acao, 'PEDIDO_APROVADO');
@@ -247,7 +252,7 @@ const doisFatores = {
 };
 mock('model/doisFatoresModel.js', doisFatores);
 const contas = {
-    'ivone@escola.test': { id_usuario: 2, nome: 'Ivone', email: 'ivone@escola.test', tipo_usuario: 'SECRETARIA', senha: '$2b$h:Senha1234', status: '1', token_versao: 0, primeiro_acesso: 0, termos_versao: '2026-11' },
+    'helena@escola.test': { id_usuario: 2, nome: 'Helena', email: 'helena@escola.test', tipo_usuario: 'SECRETARIA', senha: '$2b$h:Senha1234', status: '1', token_versao: 0, primeiro_acesso: 0, termos_versao: '2026-11' },
     'pai@familia.test': { id_usuario: 5, nome: 'Fernanda', email: 'pai@familia.test', tipo_usuario: 'PAI', senha: '$2b$h:Senha1234', status: '1', token_versao: 0, primeiro_acesso: 0, termos_versao: null }
 };
 const usuarios = {
@@ -274,16 +279,16 @@ test('2 etapas: secretaria e família recebem código por e-mail', async () => {
     assert.ok(entrou.corpo.token);
     assert.equal(entrou.corpo.redirecionarPara, 'home.html');
     assert.equal(entrou.corpo.aceitarTermos, true); // LGPD: ainda não aceitou a versão atual
-    const sec = await chamar(ctlU.login, { email: 'ivone@escola.test', senha: 'Senha1234' });
+    const sec = await chamar(ctlU.login, { email: 'helena@escola.test', senha: 'Senha1234' });
     assert.equal(sec.corpo.doisFatores, true);
     assert.equal(sec.corpo.token, undefined);
-    assert.match(sec.corpo.email, /^i\*+e@escola\.test$/);
+    assert.match(sec.corpo.email, /^h\*+a@escola\.test$/);
     await esperar();
     assert.match(emails.at(-1).subject, /^\d{6} é o seu código de acesso/);
 });
 
 test('2 etapas: código errado conta tentativa; certo entra e pode confiar no aparelho', async () => {
-    const sec = await chamar(ctlU.login, { email: 'ivone@escola.test', senha: 'Senha1234' });
+    const sec = await chamar(ctlU.login, { email: 'helena@escola.test', senha: 'Senha1234' });
     const registro = codigos.at(-1);
     const errado = registro.codigo === '000000' ? '111111' : '000000';
     const r1 = await chamar(ctlU.confirmarCodigo, { desafio: sec.corpo.desafio, codigo: errado });
@@ -293,13 +298,13 @@ test('2 etapas: código errado conta tentativa; certo entra e pode confiar no ap
     // Reusar o mesmo código não funciona.
     assert.equal((await chamar(ctlU.confirmarCodigo, { desafio: sec.corpo.desafio, codigo: registro.codigo })).codigo, 400);
     // Aparelho confiável: próximo login sem código.
-    const direto = await chamar(ctlU.login, { email: 'ivone@escola.test', senha: 'Senha1234', dispositivo: r2.corpo.dispositivo });
+    const direto = await chamar(ctlU.login, { email: 'helena@escola.test', senha: 'Senha1234', dispositivo: r2.corpo.dispositivo });
     assert.ok(direto.corpo.token);
     assert.equal(direto.corpo.doisFatores, undefined);
 });
 
 test('2 etapas: 5 erros bloqueiam o código', async () => {
-    const sec = await chamar(ctlU.login, { email: 'ivone@escola.test', senha: 'Senha1234' });
+    const sec = await chamar(ctlU.login, { email: 'helena@escola.test', senha: 'Senha1234' });
     codigos.at(-1).tentativas = 5;
     const r = await chamar(ctlU.confirmarCodigo, { desafio: sec.corpo.desafio, codigo: codigos.at(-1).codigo });
     assert.equal(r.codigo, 429); assert.equal(r.corpo.expirado, true);
@@ -331,7 +336,8 @@ test('LGPD: aceite exige a versão atual; página da política existe e não cit
     const pol = ler('public/politica-privacidade.html');
     assert.match(pol, new RegExp(`Versão ${VERSAO_TERMOS}`));
     assert.match(pol, /art\. 18/);
-    assert.doesNotMatch(pol, /SENAI|TCC/i);
+    assert.deepEqual(encontrar(pol, ['instituicao']), []);
+    assert.doesNotMatch(pol, /TCC/i);
     assert.match(ler('public/trocar-senha.html'), /id="tsTermos"/);
 });
 
@@ -471,33 +477,42 @@ test('equipe: admin cria secretaria/portaria/professor com senha temporária e c
     const r = await chamar(ctlU.criarEquipe, { nome: 'Maria Souza', email: 'Maria@Escola.test', tipo_usuario: 'secretaria' }, admin);
     assert.equal(r.codigo, 201);
     assert.equal(r.corpo.email_enviado, true);
-    assert.match(r.corpo.senha_temporaria, /^[A-Za-z2-9]{10}$/);
+    assert.equal(r.corpo.senha_temporaria, undefined, 'D7: convite enviado, a senha não aparece na tela');
+    const senha = emails.at(-1).text.match(/Senha temporária: ([A-Za-z2-9]{10})/)[1];
     assert.equal(criados[0].tipo, 'SECRETARIA');
     assert.equal(criados[0].email, 'maria@escola.test');
     assert.match(criados[0].cpf, /^PROV-[0-9a-f]{10}$/); // CPF opcional para a equipe
-    assert.equal(criados[0].hash, '$2b$h:' + r.corpo.senha_temporaria); // só o hash vai para o banco
+    assert.equal(criados[0].hash, '$2b$h:' + senha); // só o hash vai para o banco
     assert.match(emails.at(-1).subject, /acesso ao Portaria Inteligente foi criado/);
-    assert.match(emails.at(-1).html, new RegExp(r.corpo.senha_temporaria));
+    assert.match(emails.at(-1).html, new RegExp(senha));
+    // D7: e-mail fora do ar -> a senha temporária volta para a tela, para ser passada pessoalmente.
+    falharEmail = true;
+    const semEmail = await chamar(ctlU.criarEquipe, { nome: 'Carla Dias', email: 'carla@escola.test', tipo_usuario: 'PORTARIA' }, admin);
+    falharEmail = false;
+    assert.equal(semEmail.codigo, 201);
+    assert.equal(semEmail.corpo.email_enviado, false);
+    assert.match(semEmail.corpo.senha_temporaria, /^[A-Za-z2-9]{10}$/);
+    assert.equal(criados.at(-1).hash, '$2b$h:' + semEmail.corpo.senha_temporaria);
     for (const tipo of ['PORTARIA', 'PROFESSOR']) {
         assert.equal((await chamar(ctlU.criarEquipe, { nome: 'Pessoa ' + tipo, email: 'novo-' + tipo.toLowerCase() + '@escola.test', tipo_usuario: tipo }, admin)).codigo, 201);
     }
 });
 
 test('equipe: secretaria não cria secretaria nem admin; dados inválidos são recusados', async () => {
-    const sec = { id_usuario: 2, nome: 'Ivone', tipo_usuario: 'SECRETARIA' };
+    const sec = { id_usuario: 2, nome: 'Helena', tipo_usuario: 'SECRETARIA' };
     assert.equal((await chamar(ctlU.criarEquipe, { nome: 'Outra Secretária', email: 'outra@escola.test', tipo_usuario: 'SECRETARIA' }, sec)).codigo, 403);
     assert.equal((await chamar(ctlU.criarEquipe, { nome: 'Super', email: 'super@escola.test', tipo_usuario: 'ADMIN' }, { ...sec, tipo_usuario: 'ADMIN' })).codigo, 400);
     assert.equal((await chamar(ctlU.criarEquipe, { nome: 'Porteiro Novo', email: 'porteiro@escola.test', tipo_usuario: 'PORTARIA' }, sec)).codigo, 201);
     assert.equal((await chamar(ctlU.criarEquipe, { nome: 'Jo', email: 'jo@escola.test', tipo_usuario: 'PORTARIA' }, sec)).codigo, 400);
     assert.equal((await chamar(ctlU.criarEquipe, { nome: 'Sem Email', email: 'nao-e-email', tipo_usuario: 'PORTARIA' }, sec)).codigo, 400);
     assert.equal((await chamar(ctlU.criarEquipe, { nome: 'Fulano', email: 'f@escola.test', tipo_usuario: 'PORTARIA', cpf: '123' }, sec)).codigo, 400);
-    assert.equal((await chamar(ctlU.criarEquipe, { nome: 'Repetida', email: 'ivone@escola.test', tipo_usuario: 'PORTARIA' }, sec)).codigo, 409);
+    assert.equal((await chamar(ctlU.criarEquipe, { nome: 'Repetida', email: 'helena@escola.test', tipo_usuario: 'PORTARIA' }, sec)).codigo, 409);
 });
 
 test('equipe: reenviar convite gera nova senha, exige troca e respeita quem pode gerir quem', async () => {
     const pessoas = {
         9: { id_usuario: 9, nome: 'Seu José', email: 'portaria@escola.test', tipo_usuario: 'PORTARIA', status: '1' },
-        2: { id_usuario: 2, nome: 'Ivone', email: 'ivone@escola.test', tipo_usuario: 'SECRETARIA', status: '1' },
+        2: { id_usuario: 2, nome: 'Helena', email: 'helena@escola.test', tipo_usuario: 'SECRETARIA', status: '1' },
         7: { id_usuario: 7, nome: 'Desligado', email: 'x@escola.test', tipo_usuario: 'PORTARIA', status: '0' }
     };
     const definidas = [];
@@ -508,8 +523,14 @@ test('equipe: reenviar convite gera nova senha, exige troca e respeita quem pode
     const ok = await chamarId(9, sec);
     assert.equal(ok.codigo, 200);
     assert.equal(definidas[0][0], 9);
-    assert.equal(definidas[0][1], '$2b$h:' + ok.corpo.senha_temporaria);
+    assert.equal(ok.corpo.senha_temporaria, undefined, 'D7: convite enviado, a senha não aparece na tela');
+    assert.equal(definidas[0][1], '$2b$h:' + emails.at(-1).text.match(/Senha temporária: ([A-Za-z2-9]{10})/)[1]);
     assert.match(emails.at(-1).subject, /Nova senha temporária/);
+    falharEmail = true;
+    const semEmail = await chamarId(9, sec);
+    falharEmail = false;
+    assert.equal(semEmail.corpo.email_enviado, false);
+    assert.equal(definidas.at(-1)[1], '$2b$h:' + semEmail.corpo.senha_temporaria);
     assert.equal((await chamarId(2, sec)).codigo, 403);                         // secretaria não mexe em secretaria
     assert.equal((await chamarId(2, { id_usuario: 1, tipo_usuario: 'ADMIN' })).codigo, 200); // admin pode
     assert.equal((await chamarId(7, sec)).codigo, 409);                         // perfil desativado
@@ -555,5 +576,6 @@ test('contato: rota pública com limite, tabela criada sozinha e página com o f
     const pagina = ler('public/conheca.html');
     assert.match(pagina, /id="formContato"/);
     assert.match(pagina, /id="ctAceite"/);
-    assert.doesNotMatch(pagina, /senai|tcc/i);
+    assert.deepEqual(encontrar(pagina, ['instituicao']), []);
+    assert.doesNotMatch(pagina, /tcc/i);
 });

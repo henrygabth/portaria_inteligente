@@ -18,7 +18,6 @@ const fakes = {
         }
     },
     bcrypt: { hash: async s => '$2b$h:' + s, compare: async (s, h) => h === '$2b$h:' + s },
-    'google-auth-library': { OAuth2Client: class {} },
     nodemailer: { createTransport: () => ({ sendMail: async () => ({ messageId: 'x' }) }) }
 };
 const resolverOriginal = Module._resolveFilename;

@@ -1,6 +1,18 @@
 // Tela "Auditoria": quem fez o quê e quando (secretaria e administração).
 const modelo = require('../model/auditoriaModel');
 const { registrar, ROTULOS } = require('../utils/auditoria');
+const { ehHoje } = require('../utils/formatadores');
+
+// "Não é este aluno": o aviso conta o que de fato aconteceu com o pedido (outra aba pode ter
+// liberado ou devolvido o pedido antes). Nunca diz que a saída não foi registrada se ela já foi.
+function situacaoReal(voltou, status) {
+    if (voltou) return 'A saída não foi registrada e o pedido voltou para as solicitações pendentes da secretaria.';
+    if (status === 'EM_SAIDA' || status === 'CONCLUIDA') return 'A saída deste pedido já tinha sido registrada antes: confira se quem saiu era mesmo o aluno.';
+    if (status === 'PENDENTE') return 'A saída não foi registrada. O pedido já estava com a secretaria, aguardando conferência.';
+    if (status === 'RECUSADA') return 'A saída não foi registrada. O pedido já estava recusado.';
+    if (status === 'CANCELADA') return 'A saída não foi registrada. O pedido já estava cancelado.';
+    return 'A saída não foi registrada.';
+}
 
 const data = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
 function lerFiltros(q) {
@@ -53,6 +65,8 @@ module.exports = {
             if (!Number.isInteger(pedido_id) || pedido_id <= 0) return res.status(400).json({ erro: 'Pedido inválido.' });
             const pedido = await require('../model/pedidosModel').buscarParaNotificacao(pedido_id);
             if (!pedido) return res.status(404).json({ erro: 'Pedido não encontrado.' });
+            // Só pedidos do dia (a portaria só libera saídas previstas para hoje).
+            if (!ehHoje(pedido.hora_prevista_saida)) return res.status(409).json({ erro: 'Este pedido não é de hoje. Atualize a lista.' });
             // O pedido sai da lista da portaria e volta para a secretaria: só pode ser liberado
             // depois que ela conferir e aprovar de novo.
             const pedidosModel = require('../model/pedidosModel');
@@ -61,7 +75,8 @@ module.exports = {
                 voltou = await pedidosModel.atualizarStatus(pedido_id, 'PENDENTE', req.usuario.id_usuario,
                     'Portaria: a pessoa não conferiu com a foto do aluno. Confira antes de aprovar de novo.');
             } catch (e) { if (e.status !== 409) throw e; } // já tinha mudado de situação: só registra o alerta
-            const texto = `ATENÇÃO: na portaria, a pessoa que se apresentou para a saída de ${pedido.nome_aluno}${pedido.turma ? ` (${pedido.turma})` : ''} NÃO confere com a foto cadastrada. A saída não foi registrada${voltou ? ' e o pedido voltou para as solicitações pendentes da secretaria' : ''}.`;
+            const situacao = situacaoReal(voltou, voltou ? 'PENDENTE' : (await pedidosModel.obterStatus(pedido_id)) || pedido.status);
+            const texto = `ATENÇÃO: na portaria, a pessoa que se apresentou para a saída de ${pedido.nome_aluno}${pedido.turma ? ` (${pedido.turma})` : ''} NÃO confere com a foto cadastrada. ${situacao}`;
             registrar(req, 'IDENTIFICACAO_NAO_CONFERE', { alvo_tipo: 'PEDIDO', alvo_id: pedido_id, descricao: texto });
             try {
                 const equipe = require('../model/chatEquipeModel');
@@ -70,8 +85,8 @@ module.exports = {
                 require('../utils/tempoReal').publicarParaPapeis(['SECRETARIA', 'ADMIN', 'PORTARIA', 'PORTEIRO'], 'equipe:mensagem', { mensagem });
                 require('../utils/push').enviarParaPapeis(['SECRETARIA', 'ADMIN'], { titulo: 'Portaria: aluno não confere', corpo: texto.slice(0, 160), url: '/secretaria.html?tela=tela-equipe', tag: `ident-${pedido_id}`, urgente: true });
             } catch (e) { console.error('[auditoria] aviso à secretaria:', e.message); }
-            res.status(201).json({ mensagem: voltou ? 'Registrado. O pedido voltou para a secretaria conferir.' : 'Registrado. A secretaria foi avisada.', voltouParaSecretaria: voltou });
+            res.status(201).json({ mensagem: voltou ? 'Registrado. O pedido voltou para a secretaria conferir.' : `Registrado e a secretaria foi avisada. ${situacao}`, voltouParaSecretaria: voltou });
         } catch (err) { console.error('[auditoria] identificacao:', err.message); res.status(500).json({ erro: 'Não foi possível registrar.' }); }
     },
-    _lerFiltros: lerFiltros, _csv: csv
+    _lerFiltros: lerFiltros, _csv: csv, _situacaoReal: situacaoReal
 };

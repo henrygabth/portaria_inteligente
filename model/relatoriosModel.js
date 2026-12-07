@@ -27,19 +27,24 @@ async function buscarPedidosDoPeriodo(inicio, fim, turmaId = null) {
     return linhas;
 }
 
+// "Fora da escola" e "atrasados" contam só as saídas de HOJE. Saída de dia anterior sem retorno
+// registrado vai para abertosAntigos (aparece à parte, sem fechar sozinha).
 async function situacaoAgora() {
+    const deHoje = 'DATE(COALESCE(hora_saida_real, hora_prevista_saida)) >= CURDATE()';
     const [[r]] = await db.query(`
         SELECT SUM(status = 'PENDENTE') AS pendentes,
                SUM(status = 'APROVADA') AS aguardandoSaida,
-               SUM(status = 'EM_SAIDA') AS foraDaEscola,
-               SUM(status = 'EM_SAIDA' AND hora_prevista_retorno IS NOT NULL
-                   AND NOW() > DATE_ADD(hora_prevista_retorno, INTERVAL ${TOLERANCIA_MIN} MINUTE)) AS atrasados
+               SUM(status = 'EM_SAIDA' AND ${deHoje}) AS foraDaEscola,
+               SUM(status = 'EM_SAIDA' AND ${deHoje} AND hora_prevista_retorno IS NOT NULL
+                   AND NOW() > DATE_ADD(hora_prevista_retorno, INTERVAL ${TOLERANCIA_MIN} MINUTE)) AS atrasados,
+               SUM(status = 'EM_SAIDA' AND NOT (${deHoje})) AS abertosAntigos
           FROM pedidos_saida`);
     return {
         pendentes: Number(r?.pendentes) || 0,
         aguardandoSaida: Number(r?.aguardandoSaida) || 0,
         foraDaEscola: Number(r?.foraDaEscola) || 0,
-        atrasados: Number(r?.atrasados) || 0
+        atrasados: Number(r?.atrasados) || 0,
+        abertosAntigos: Number(r?.abertosAntigos) || 0
     };
 }
 

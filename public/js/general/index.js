@@ -233,59 +233,6 @@ function pedirAceiteTermos(versao) {
     });
 }
 
-async function register(event) {
-    if (event) event.preventDefault();
-
-    const campoNome = document.getElementById('nome') || document.getElementById('nome_completo');
-    if (!campoNome) {
-        window.location.href = 'register.html';
-        return;
-    }
-
-    const nome = campoNome.value.trim();
-    const cpf = document.getElementById('cpf')?.value?.trim();
-    const email = document.getElementById('email')?.value?.trim();
-    const telefone = document.getElementById('telefone')?.value?.trim();
-    const senha = document.getElementById('password')?.value;
-    const tipo_usuario = document.getElementById('tipo_usuario')?.value;
-
-    if (!nome || !cpf || !email || !telefone || senha.length < 6 || !tipo_usuario) {
-        PIDialogo.avisar('Preencha todos os campos corretamente!');
-        return;
-    }
-
-    loadingDiv.style.display = 'flex';
-    try {
-        const response = await fetch(`${API_URL}/usuarios/cadastrar`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                nome,
-                cpf,
-                email,
-                telefone,
-                senha,
-                tipo_usuario,
-                status: '1'
-            })
-        });
-
-        const data = await response.json();
-        if (response.ok) {
-            if (data.token) localStorage.setItem('token', data.token);
-            if (data.usuario) localStorage.setItem('usuario', JSON.stringify(data.usuario));
-            await PIDialogo.avisar('Cadastro efetuado com sucesso!');
-            window.location.href = 'home.html';
-        } else {
-            PIDialogo.avisar('Erro no cadastro: ' + (data.erro || data.detalhes || 'Falha no cadastro'));
-        }
-    } catch (err) {
-        PIDialogo.avisar('Erro de conexão com o servidor');
-    } finally {
-        loadingDiv.style.display = 'none';
-    }
-}
-
 async function recoverPassword(event) {
     if (event) event.preventDefault();
 
@@ -343,10 +290,5 @@ document.addEventListener('DOMContentLoaded', () => {
     const loginForm = document.getElementById('loginForm');
     if (loginForm) {
         loginForm.addEventListener('submit', login);
-    }
-
-    const registerForm = document.getElementById('registerForm');
-    if (registerForm) {
-        registerForm.addEventListener('submit', register);
     }
 });
