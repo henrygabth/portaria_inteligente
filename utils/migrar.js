@@ -682,6 +682,8 @@ async function migrarRecursosSeguranca() {
     // LGPD: quando a pessoa aceitou o termo e a política de privacidade (e qual versão).
     await garantirColuna('usuarios', 'termos_versao', 'VARCHAR(20) NULL');
     await garantirColuna('usuarios', 'termos_aceitos_em', 'DATETIME NULL');
+    // Responsável que escolheu entrar sem o código por e-mail (equipe e professores não podem).
+    await garantirColuna('usuarios', 'dois_fatores_desligado', 'TINYINT(1) NOT NULL DEFAULT 0');
     // Conta apagada a pedido do titular: dados pessoais anonimizados, histórico da escola mantido.
     await garantirColuna('usuarios', 'excluido_em', 'DATETIME NULL');
 }

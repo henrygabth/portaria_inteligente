@@ -37,12 +37,36 @@ function horaEData(data) {
     return data ? `${hora(data)} de ${dia(data)}` : 'não informado';
 }
 
-// Frase final de cada e-mail, conforme quem está lendo.
-const CONTEXTO_POR_GRUPO = {
-    RESPONSAVEL: 'Você recebe este aviso por ser responsável pelo aluno. Em caso de dúvida, procure a secretaria da escola.',
-    PROFESSOR: 'Você recebe este aviso por ser professor(a) de uma turma do aluno.',
-    SECRETARIA: 'Aviso enviado à secretaria para acompanhamento.',
-    PORTARIA: 'Aviso enviado à portaria para conferência dos registros.'
+// Rodapé de cada e-mail, conforme quem está lendo.
+const RODAPE_POR_GRUPO = {
+    RESPONSAVEL: 'Você recebe este aviso por ser responsável pelo aluno. Em caso de dúvida, fale com a secretaria da escola.',
+    PROFESSOR: 'Você recebe este aviso por ser professor(a) da turma do aluno.',
+    SECRETARIA: 'Aviso automático enviado à secretaria.',
+    PORTARIA: 'Aviso automático enviado à portaria.'
+};
+
+// O que cada pessoa pode fazer quando o aluno atrasa ou não volta (só nesses casos há ação).
+const ACAO = {
+    ATRASADO: {
+        RESPONSAVEL: 'Se o aluno está com você ou vai se atrasar, avise a secretaria pelo chat do sistema ou por telefone.',
+        SECRETARIA: 'Confira com o responsável se está tudo bem. Se o aluno já chegou, peça à portaria que registre o retorno.',
+        PORTARIA: 'Quando o aluno chegar, registre o retorno no sistema.',
+        PROFESSOR: 'Se o aluno já está em sala, avise a secretaria para que o retorno seja registrado.'
+    },
+    NAO_RETORNOU: {
+        RESPONSAVEL: 'Entre em contato com a escola o quanto antes para informar onde o aluno está.',
+        SECRETARIA: 'Entre em contato com o responsável e siga o procedimento da escola para aluno que não retornou.',
+        PORTARIA: 'Quando o aluno chegar, registre o retorno no sistema.',
+        PROFESSOR: 'Se o aluno já está em sala, avise a secretaria para que o retorno seja registrado.'
+    }
+};
+
+// Página que o botão abre, conforme quem está lendo.
+const PAGINA_POR_GRUPO = {
+    RESPONSAVEL: '/home.html?tela=tela-historico',
+    SECRETARIA: '/secretaria.html?tela=tela-painel',
+    PORTARIA: '/portaria.html?tela=tela-retorno',
+    PROFESSOR: '/professor.html?tela=tela-painel'
 };
 
 function linha(rotulo, valor) {
@@ -50,86 +74,80 @@ function linha(rotulo, valor) {
 }
 
 function mensagem(tipo, pedido, categoria = 'RESPONSAVEL') {
-    const nome = escapar(pedido.nome_aluno);
-    const turma = pedido.turma ? ` (turma ${escapar(pedido.turma)})` : '';
+    const nome = `<strong>${escapar(pedido.nome_aluno)}</strong>${pedido.turma ? ` (${escapar(pedido.turma)})` : ''}`;
+    const previsto = pedido.hora_prevista_retorno ? hora(pedido.hora_prevista_retorno) : null;
+    const minutosAtraso = pedido.hora_retorno_real && pedido.hora_prevista_retorno
+        ? Math.max(0, Math.round((new Date(pedido.hora_retorno_real) - new Date(pedido.hora_prevista_retorno)) / 60000)) : 0;
 
-    const destaques = [];
-    if (tipo === 'SAIDA' || tipo === 'CASA') {
-        destaques.push(linha('Saída registrada', horaEData(pedido.hora_saida_real || new Date())));
-        if (pedido.hora_prevista_retorno) destaques.push(linha('Retorno previsto', hora(pedido.hora_prevista_retorno)));
-    } else if (tipo === 'RETORNO') {
-        destaques.push(linha('Retorno registrado', horaEData(pedido.hora_retorno_real || new Date())));
-        if (pedido.hora_prevista_retorno) destaques.push(linha('Retorno previsto', hora(pedido.hora_prevista_retorno)));
-        if (pedido.hora_saida_real) destaques.push(linha('Saída registrada', hora(pedido.hora_saida_real)));
-    } else {
-        destaques.push(linha('Retorno previsto', hora(pedido.hora_prevista_retorno)));
-        if (pedido.hora_saida_real) destaques.push(linha('Saída registrada', hora(pedido.hora_saida_real)));
-        if (tipo === 'CHEGOU_ATRASADO') destaques.push(linha('Retorno registrado', hora(pedido.hora_retorno_real)));
-    }
+    // Bloco de horários, em ordem: saída, retorno previsto, retorno registrado.
+    const horarios = [];
+    if (tipo === 'SAIDA' || tipo === 'CASA') horarios.push(['Saída registrada', horaEData(pedido.hora_saida_real || new Date())]);
+    else if (pedido.hora_saida_real) horarios.push(['Saída registrada', horaEData(pedido.hora_saida_real)]);
+    if (tipo !== 'CASA' && previsto) horarios.push(['Retorno previsto', previsto]);
+    if (tipo === 'RETORNO') horarios.push(['Retorno registrado', hora(pedido.hora_retorno_real || new Date())]);
+    if (tipo === 'CHEGOU_ATRASADO') horarios.push(['Retorno registrado', `${hora(pedido.hora_retorno_real)} (${minutosAtraso} min de atraso)`]);
 
     const infos = {
         SAIDA: {
-            titulo: 'Saída do aluno registrada',
+            titulo: 'Saída registrada',
             assunto: `Saída registrada - ${pedido.nome_aluno}`,
-            descricao: `O aluno <strong>${nome}</strong>${turma} foi liberado pela portaria e <strong>saiu da escola</strong>.`,
-            cor: 'azul',
-            simples: true
+            texto: `${nome} saiu da escola às ${hora(pedido.hora_saida_real || new Date())}.${previsto ? ` O retorno está previsto para ${previsto}.` : ''}`,
+            cor: 'azul'
         },
         CASA: {
-            titulo: 'Aluno liberado para ir para casa',
+            titulo: 'Saída para casa registrada',
             assunto: `Saída para casa - ${pedido.nome_aluno}`,
-            descricao: `O aluno <strong>${nome}</strong>${turma} foi liberado pela portaria e <strong>saiu da escola para ir para casa</strong>. Não há retorno previsto para hoje.`,
-            cor: 'azul',
-            simples: true
+            texto: `${nome} saiu da escola às ${hora(pedido.hora_saida_real || new Date())} para ir para casa. Não há retorno previsto para hoje.`,
+            cor: 'azul'
         },
         RETORNO: {
-            titulo: 'Retorno do aluno registrado',
+            titulo: 'Retorno registrado',
             assunto: `Retorno registrado - ${pedido.nome_aluno}`,
-            descricao: `O aluno <strong>${nome}</strong>${turma} <strong>voltou à escola</strong> dentro do horário previsto e o retorno foi registrado pela portaria.`,
-            cor: 'azul',
-            simples: true
+            texto: `${nome} voltou à escola às ${hora(pedido.hora_retorno_real || new Date())}, dentro do horário previsto.`,
+            cor: 'azul'
         },
         ATRASADO: {
-            titulo: 'Atenção: atraso no retorno',
+            titulo: 'Retorno atrasado',
             assunto: `Atraso no retorno - ${pedido.nome_aluno}`,
-            descricao: `O aluno <strong>${nome}</strong>${turma} está com o retorno atrasado e ainda não consta como tendo retornado à escola.`,
+            texto: `${nome} ainda não voltou à escola. O retorno estava previsto para ${previsto || 'o horário combinado'}.`,
             cor: 'vermelho'
         },
         NAO_RETORNOU: {
-            titulo: 'Atenção: aluno ainda não retornou',
+            titulo: 'Aluno ainda não voltou',
             assunto: `Aluno não retornou - ${pedido.nome_aluno}`,
-            descricao: `O aluno <strong>${nome}</strong>${turma} continua sem registro de retorno, mais de 15 minutos após o horário previsto.`,
+            texto: `${nome} continua sem retorno registrado, mais de 15 minutos depois do horário previsto${previsto ? ` (${previsto})` : ''}.`,
             cor: 'vermelho'
         },
         CHEGOU_ATRASADO: {
-            titulo: 'Retorno registrado com atraso',
+            titulo: 'Retorno com atraso',
             assunto: `Aluno retornou com atraso - ${pedido.nome_aluno}`,
-            descricao: `O aluno <strong>${nome}</strong>${turma} <strong>retornou à escola</strong>, mas depois do horário previsto.`,
+            texto: `${nome} voltou à escola às ${hora(pedido.hora_retorno_real)}, ${minutosAtraso} minutos depois do horário previsto${previsto ? ` (${previsto})` : ''}.`,
             cor: 'vermelho'
         }
     };
     const info = infos[tipo];
     if (!info) throw new Error('Tipo de alerta desconhecido.');
 
-    const paragrafos = [info.descricao];
-    if (!info.simples) {
-        paragrafos.push(
-            'O sistema registrou esta ocorrência e avisou os grupos responsáveis pelo acompanhamento.',
-            'Fluxo operacional: a secretaria coordena o acompanhamento conforme o protocolo interno; a portaria confere os registros de saída/retorno; o professor acompanha a turma; os responsáveis são comunicados.',
-            'Este aviso não substitui o procedimento interno definido pela escola.'
-        );
-    }
-    if (CONTEXTO_POR_GRUPO[categoria]) paragrafos.push(CONTEXTO_POR_GRUPO[categoria]);
+    const paragrafos = [info.texto];
+    const acao = ACAO[tipo] && ACAO[tipo][categoria];
+    if (acao) paragrafos.push(`<strong>O que fazer:</strong> ${acao}`);
 
+    // Botão só quando há algo a fazer, e só com endereço público (https).
+    const base = (process.env.BASE_URL || '').replace(/\/+$/, '');
+    const botao = acao && /^https:\/\//.test(base) && PAGINA_POR_GRUPO[categoria]
+        ? { texto: 'Abrir o Portaria Inteligente', url: base + PAGINA_POR_GRUPO[categoria] } : undefined;
+
+    const semTags = t => t.replace(/<[^>]*>/g, '');
     return {
         subject: info.assunto,
-        text: info.descricao.replace(/<[^>]*>/g, '') + (tipo === 'CASA' ? '' : ` Retorno previsto: ${hora(pedido.hora_prevista_retorno)}.`),
+        text: [...paragrafos.map(semTags), ...horarios.map(([r, v]) => `${r}: ${v}.`)].join(' '),
         html: montarEmailHtml({
             titulo: info.titulo,
-            saudacao: 'Comunicado automático do Portaria Inteligente:',
             paragrafos,
-            destaque: destaques.join(''),
-            cor: info.cor
+            destaque: horarios.map(([r, v]) => linha(r, v)).join(''),
+            botao,
+            cor: info.cor,
+            rodape: RODAPE_POR_GRUPO[categoria]
         })
     };
 }

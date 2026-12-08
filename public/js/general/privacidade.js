@@ -29,6 +29,16 @@
                     <button type="button" class="btn-filtro secundario" id="pushDesligar" hidden>Desligar</button>
                 </div>
             </div>
+            <div class="card recurso-card" id="codigoCartao" hidden>
+                <h2><i class="fas fa-key" aria-hidden="true"></i> Código por e-mail ao entrar</h2>
+                <p class="tela-intro">Além da senha, o sistema pede um código de 6 números enviado ao seu e-mail. Assim, mesmo que alguém descubra a sua senha, não consegue entrar na conta que pede a saída do seu filho. Com "Confiar neste aparelho", o código só é pedido uma vez a cada 30 dias.</p>
+                <p class="push-estado" id="codigoEstado" role="status" aria-live="polite"></p>
+                <div class="recurso-botoes">
+                    <button type="button" class="btn-importar" id="codigoLigar" hidden><i class="fas fa-lock" aria-hidden="true"></i> Ligar o código</button>
+                    <button type="button" class="btn-filtro secundario" id="codigoDesligar" hidden>Desligar o código</button>
+                </div>
+                <p class="erro-texto" id="codigoMsg" role="alert"></p>
+            </div>
             <div class="card recurso-card">
                 <h2><i class="fas fa-user-shield" aria-hidden="true"></i> Privacidade e seus dados</h2>
                 <p class="tela-intro">Seus dados são usados só para a segurança dos alunos. Veja os detalhes na <a href="politica-privacidade.html" target="_blank" rel="noopener">política de privacidade<span class="sr-only"> (abre em nova aba)</span></a>.</p>
@@ -40,6 +50,7 @@
                 <p class="erro-texto" id="lgpdMsg" role="alert"></p>
             </div>`;
         ligarPush(caixa);
+        if (ehResponsavel()) ligarCodigo(caixa);
         caixa.querySelector('#lgpdBaixar').addEventListener('click', baixarDados);
         const excluir = caixa.querySelector('#lgpdExcluir');
         if (excluir) excluir.addEventListener('click', confirmarExclusao);
@@ -66,6 +77,61 @@
         desligar.addEventListener('click', () => agir(() => PIPush.desativar()));
         testar.addEventListener('click', () => agir(() => PIPush.testar()));
         atualizar();
+    }
+
+    // Código por e-mail no login: só o responsável escolhe (para a equipe ele é obrigatório).
+    async function ligarCodigo(caixa) {
+        const cartao = caixa.querySelector('#codigoCartao'), estado = caixa.querySelector('#codigoEstado');
+        const msg = caixa.querySelector('#codigoMsg'), ligar = caixa.querySelector('#codigoLigar'), desligar = caixa.querySelector('#codigoDesligar');
+        const mostrar = st => {
+            if (!st || !st.pode_escolher) { cartao.hidden = true; return; }
+            cartao.hidden = false;
+            estado.className = `push-estado push-${st.ligado ? 'ativo' : 'inativo'}`;
+            estado.innerHTML = st.ligado ? '<strong>Ligado.</strong> O login pede a senha e o código enviado ao seu e-mail.'
+                : '<strong>Desligado.</strong> O login pede só a senha. Recomendamos ligar o código.';
+            ligar.hidden = st.ligado; desligar.hidden = !st.ligado;
+        };
+        const enviar = async corpo => {
+            const r = await fetch('/api/usuarios/conta/codigo-login', {
+                method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` }, body: JSON.stringify(corpo)
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.erro || 'Não foi possível alterar.');
+            mostrar(d.codigo_login); msg.textContent = ''; return d;
+        };
+        try {
+            const r = await fetch('/api/usuarios/conta', { headers: { Authorization: `Bearer ${token()}` } });
+            if (r.ok) mostrar((await r.json()).codigo_login);
+        } catch (_) { /* sem conexão: o cartão fica escondido */ }
+        ligar.addEventListener('click', async () => {
+            try { await enviar({ ligado: true }); } catch (err) { msg.textContent = err.message; }
+        });
+        desligar.addEventListener('click', () => confirmarDesligarCodigo(enviar));
+    }
+
+    function confirmarDesligarCodigo(enviar) {
+        const fundo = document.createElement('div');
+        fundo.className = 'modal-recurso';
+        fundo.innerHTML = `<div class="modal-recurso-caixa" role="dialog" aria-modal="true" aria-labelledby="codTitulo">
+            <button type="button" class="modal-recurso-fechar" aria-label="Fechar">&times;</button>
+            <h2 id="codTitulo"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i> Desligar o código por e-mail</h2>
+            <p class="tela-intro">Sem o código, quem souber a sua senha consegue entrar na sua conta e pedir a saída do seu filho. Você vai receber um e-mail confirmando a mudança e pode ligar o código de novo quando quiser.</p>
+            <form id="codForm" novalidate>
+                <div class="form-field"><label for="codSenha">Sua senha</label><input type="password" id="codSenha" autocomplete="current-password" required></div>
+                <p class="erro-texto" id="codErro" role="alert"></p>
+                <div class="importar-botoes"><button type="button" class="btn-filtro secundario" id="codCancelar">Cancelar</button><button type="submit" class="btn-perigo">Desligar o código</button></div>
+            </form></div>`;
+        document.body.appendChild(fundo);
+        const fechar = () => fundo.remove();
+        fundo.addEventListener('click', e => { if (e.target === fundo || e.target.closest('.modal-recurso-fechar') || e.target.id === 'codCancelar') fechar(); });
+        fundo.addEventListener('keydown', e => { if (e.key === 'Escape') fechar(); });
+        fundo.querySelector('#codForm').addEventListener('submit', async e => {
+            e.preventDefault();
+            const erro = fundo.querySelector('#codErro');
+            try { await enviar({ ligado: false, senhaAtual: fundo.querySelector('#codSenha').value }); fechar(); }
+            catch (err) { erro.textContent = err.message; }
+        });
+        fundo.querySelector('#codSenha').focus();
     }
 
     async function baixarDados() {

@@ -92,15 +92,20 @@ async function enviarConvite({ nome, email, tipo, senha, quem, reenvio }) {
 }
 
 // ------------------------------------------------------------------ login em duas etapas
-// Responsáveis, secretaria, administração e portaria: além da senha, recebem um código de 6 números
-// por e-mail (o responsável pede a saída do filho, a equipe mexe com dados de todos os alunos).
+// Todos os perfis (responsáveis, professores, secretaria, administração e portaria): além da senha,
+// recebem um código de 6 números por e-mail (o responsável pede a saída do filho, o professor vê as
+// saídas das turmas e a equipe mexe com dados de todos os alunos).
 // DOIS_FATORES=desligado no .env desativa (ex.: em testes).
 const doisFatores = require('../model/doisFatoresModel');
 const { VERSAO_TERMOS, precisaAceitar } = require('../utils/lgpd');
-const PAPEIS_2FA = (process.env.DOIS_FATORES_PAPEIS || 'PAI,RESPONSAVEL,SECRETARIA,ADMIN,PORTARIA,PORTEIRO').split(',').map(p => p.trim().toUpperCase()).filter(Boolean);
+const PAPEIS_2FA = (process.env.DOIS_FATORES_PAPEIS || 'PAI,RESPONSAVEL,PROFESSOR,SECRETARIA,ADMIN,PORTARIA,PORTEIRO').split(',').map(p => p.trim().toUpperCase()).filter(Boolean);
 const MINUTOS_CODIGO = 10;
 const DIAS_APARELHO = 30;
-const exige2fa = u => String(process.env.DOIS_FATORES || '').toLowerCase() !== 'desligado' && PAPEIS_2FA.includes(String(u.tipo_usuario || '').toUpperCase());
+const ehResponsavel = papel => ['PAI', 'RESPONSAVEL'].includes(String(papel || '').toUpperCase());
+const codigoLigadoNaEscola = u => String(process.env.DOIS_FATORES || '').toLowerCase() !== 'desligado' && PAPEIS_2FA.includes(String(u.tipo_usuario || '').toUpperCase());
+// Só o responsável pode escolher entrar sem o código; para professores e equipe ele é obrigatório.
+const podeEscolherCodigo = u => codigoLigadoNaEscola(u) && ehResponsavel(u.tipo_usuario);
+const exige2fa = u => codigoLigadoNaEscola(u) && !(podeEscolherCodigo(u) && Number(u.dois_fatores_desligado) === 1);
 const mascararEmail = e => String(e || '').replace(/^(.)(.*)(.@.*)$/, (_, a, meio, b) => a + '*'.repeat(Math.min(meio.length, 6)) + b);
 
 function destinoDoPapel(tipo) {
@@ -111,7 +116,7 @@ function destinoDoPapel(tipo) {
     return 'home.html';
 }
 
-// Última etapa de qualquer login (senha, Google ou código): cria a sessão.
+// Última etapa de qualquer login (senha ou senha + código): cria a sessão.
 function concluirLogin(req, res, usuario, mensagem, extras = {}) {
     auditar(req, 'LOGIN', { usuario, alvo_tipo: 'USUARIO', alvo_id: usuario.id_usuario, descricao: extras.via ? `Entrou no sistema (${extras.via})` : 'Entrou no sistema' });
     return res.json({
@@ -393,10 +398,55 @@ const usuariosController = {
             const usuario = await usuariosModel.buscarContaPorId(req.usuario.id_usuario);
             if (!usuario) return res.status(404).json({ erro: 'Usuário não encontrado.' });
 
-            return res.json(usuario);
+            const { dois_fatores_desligado, ...conta } = usuario;
+            return res.json({ ...conta, codigo_login: { pode_escolher: podeEscolherCodigo(usuario), ligado: exige2fa(usuario) } });
         } catch (error) {
             console.error('Erro ao carregar conta:', error);
             return res.status(500).json({ erro: 'Erro ao carregar dados da conta.' });
+        }
+    },
+
+    // Responsável liga ou desliga o código por e-mail no login. Desligar pede a senha atual;
+    // a pessoa recebe um e-mail avisando da mudança e tudo fica na auditoria.
+    alterarCodigoLogin: async (req, res) => {
+        try {
+            const id = req.usuario.id_usuario;
+            const conta = await usuariosModel.buscarContaPorId(id);
+            if (!conta) return res.status(404).json({ erro: 'Usuário não encontrado.' });
+            if (!podeEscolherCodigo(conta)) {
+                return res.status(403).json({ erro: 'Para o seu perfil o código por e-mail é obrigatório.' });
+            }
+            if (typeof req.body?.ligado !== 'boolean') return res.status(400).json({ erro: 'Informe se o código fica ligado ou desligado.' });
+            const ligar = req.body.ligado;
+            if (!ligar) {
+                const senhaAtual = String(req.body?.senhaAtual || '');
+                if (!senhaAtual) return res.status(400).json({ erro: 'Informe a sua senha para desligar o código.' });
+                const hashAtual = await usuariosModel.buscarSenhaHashPorId(id);
+                if (!hashAtual || !(await bcrypt.compare(senhaAtual, hashAtual))) return res.status(400).json({ erro: 'Senha incorreta.' });
+            }
+            await usuariosModel.definirDoisFatores(id, !ligar);
+            auditar(req, ligar ? 'CODIGO_LOGIN_LIGADO' : 'CODIGO_LOGIN_DESLIGADO', { alvo_tipo: 'USUARIO', alvo_id: id,
+                descricao: ligar ? 'Responsável ligou o código por e-mail no login' : 'Responsável desligou o código por e-mail no login' });
+            if (conta.email) enviarEmSegundoPlano({
+                to: conta.email,
+                subject: ligar ? 'Código por e-mail ligado - Portaria Inteligente' : 'Código por e-mail desligado - Portaria Inteligente',
+                text: ligar
+                    ? `Olá, ${conta.nome}. O código por e-mail voltou a ser pedido quando você entra no Portaria Inteligente.`
+                    : `Olá, ${conta.nome}. A sua conta no Portaria Inteligente deixou de pedir o código por e-mail ao entrar: agora basta a senha. Se não foi você, troque a sua senha e procure a secretaria da escola.`,
+                html: montarEmailHtml({
+                    titulo: ligar ? 'Código por e-mail ligado' : 'Código por e-mail desligado',
+                    saudacao: `Olá, <strong>${escaparHtml(conta.nome)}</strong>.`,
+                    paragrafos: [ligar
+                        ? 'A partir de agora, além da senha, você vai receber um código de 6 números neste e-mail quando entrar no Portaria Inteligente.'
+                        : 'A sua conta deixou de pedir o código por e-mail ao entrar: agora basta a senha. Você pode ligar o código de novo em <strong>Minha Conta</strong>.'],
+                    cor: ligar ? 'azul' : 'vermelho',
+                    rodape: ligar ? undefined : 'Se não foi você, troque a sua senha agora e procure a secretaria da escola.'
+                })
+            }, 'aviso de código por e-mail');
+            return res.json({ mensagem: ligar ? 'Código por e-mail ligado.' : 'Código por e-mail desligado. Agora basta a senha para entrar.', codigo_login: { pode_escolher: true, ligado: ligar } });
+        } catch (error) {
+            console.error('Erro ao alterar o código por e-mail:', error);
+            return res.status(500).json({ erro: 'Não foi possível alterar o código por e-mail.' });
         }
     },
 
@@ -774,12 +824,13 @@ const usuariosController = {
                     await enviarEmail({
                         to: email,
                         subject: 'Novo aluno vinculado à sua conta - Portaria Inteligente',
-                        text: `Olá ${existente.nome}, o aluno ${nome_aluno} foi vinculado à sua conta existente. Use seu e-mail e senha de sempre para acessar.`,
+                        text: `Olá ${existente.nome}, o aluno ${nome_aluno} foi vinculado à sua conta. Entre com o seu e-mail e senha de sempre: ele já aparece para você pedir saídas.`,
                         html: montarEmailHtml({
                             titulo: 'Novo aluno vinculado à sua conta',
                             saudacao: `Olá, <strong>${escaparHtml(existente.nome)}</strong>.`,
-                            paragrafos: [`O aluno <strong>${escaparHtml(nome_aluno)}</strong> foi vinculado à sua conta já existente no sistema.`],
-                            rodape: 'Você já pode ver os dois filhos ao criar uma nova solicitação de saída, usando seu e-mail e senha de sempre.'
+                            paragrafos: [`O aluno <strong>${escaparHtml(nome_aluno)}</strong> foi vinculado à sua conta.`,
+                                'Entre com o seu e-mail e senha de sempre: ele já aparece para você pedir saídas e acompanhar o histórico.'],
+                            rodape: 'Se não reconhece este vínculo, procure a secretaria da escola.'
                         })
                     });
                 } catch (erroEmail) {
@@ -837,13 +888,14 @@ const usuariosController = {
                     html: montarEmailHtml({
                         titulo: 'Bem-vindo ao Portaria Inteligente',
                         saudacao: `Olá, <strong>${escaparHtml(nome)}</strong>.`,
-                        paragrafos: [`Sua conta de responsável vinculada ao aluno <strong>${escaparHtml(nome_aluno)}</strong> foi cadastrada com sucesso.`],
+                        paragrafos: [`A secretaria da escola criou a sua conta de responsável pelo aluno <strong>${escaparHtml(nome_aluno)}</strong>.`,
+                            'Pelo Portaria Inteligente você pede a saída do aluno, acompanha cada saída e retorno e fala com a secretaria.'],
                         destaque: `
                             <p style="margin: 0 0 6px 0; color: #2d3748; font-size: 13px;"><strong>E-mail de acesso:</strong> ${escaparHtml(email)}</p>
                             <p style="margin: 0; color: #2d3748; font-size: 13px;"><strong>Senha temporária:</strong> <span style="font-family: monospace; font-weight: bold; background-color: #e2e8f0; padding: 2px 6px; border-radius: 3px;">${senhaTemporaria}</span></p>
                         `,
                         botao: base ? { texto: 'Entrar no Portaria Inteligente', url: `${base}/login.html` } : undefined,
-                        rodape: 'No primeiro acesso você vai criar sua senha. Se não esperava este e-mail, procure a secretaria da escola.'
+                        rodape: 'No primeiro acesso você vai receber um código de 6 números neste e-mail e criar a sua própria senha. Se não esperava este e-mail, procure a secretaria da escola.'
                     })
                 });
             } catch (erroEmail) {

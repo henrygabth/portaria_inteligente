@@ -29,7 +29,7 @@ function emailParaResponsavel(c) {
             paragrafos: [`A secretaria da escola enviou ${qtd} para você.`],
             destaque: `<p style="margin:0;font-size:14px;color:#2d3748;">“${escaparHtml(resumo(c.ultimo_texto))}”</p>`,
             botao: { texto: 'Ler e responder', url: `${base()}/home.html?tela=tela-mensagens` },
-            rodape: 'Você recebeu este aviso porque a mensagem ainda não foi lida no sistema.'
+            rodape: 'Você recebeu este aviso porque há mensagem sem leitura no sistema.'
         })
     };
 }
@@ -45,10 +45,10 @@ function emailParaSecretaria(c, destino) {
         html: montarEmailHtml({
             titulo: 'Mensagem de responsável aguardando resposta',
             saudacao: `Olá, <strong>${escaparHtml(destino.nome || 'secretaria')}</strong>.`,
-            paragrafos: [`<strong>${escaparHtml(c.responsavel_nome)}</strong>${escaparHtml(alunos)} enviou ${qtd} que ainda não foi lida.`],
+            paragrafos: [`<strong>${escaparHtml(c.responsavel_nome)}</strong>${escaparHtml(alunos)} enviou ${qtd} que ${c.total === 1 ? 'ainda não foi lida' : 'ainda não foram lidas'}.`],
             destaque: `<p style="margin:0;font-size:14px;color:#2d3748;">“${escaparHtml(resumo(c.ultimo_texto))}”</p>`,
             botao: { texto: 'Abrir conversa', url: `${base()}/secretaria.html?tela=tela-mensagens` },
-            rodape: 'Aviso enviado porque a mensagem está sem leitura há alguns minutos.'
+            rodape: 'Aviso enviado porque há mensagem sem leitura há alguns minutos.'
         })
     };
 }
@@ -123,7 +123,7 @@ function emailParaProfessor(c) {
             paragrafos: [`A secretaria da escola enviou ${qtd} para você.`],
             destaque: `<p style="margin:0;font-size:14px;color:#2d3748;">“${escaparHtml(resumo(c.ultimo_texto))}”</p>`,
             botao: { texto: 'Ler e responder', url: link },
-            rodape: 'Você recebeu este aviso porque a mensagem ainda não foi lida no sistema.'
+            rodape: 'Você recebeu este aviso porque há mensagem sem leitura no sistema.'
         })
     };
 }
@@ -139,10 +139,10 @@ function emailProfessorParaSecretaria(c, destino) {
         html: montarEmailHtml({
             titulo: 'Mensagem de professor aguardando resposta',
             saudacao: `Olá, <strong>${escaparHtml(destino.nome || 'secretaria')}</strong>.`,
-            paragrafos: [`O(a) professor(a) <strong>${escaparHtml(c.professor_nome)}</strong> enviou ${qtd} que ainda não foi lida.`],
+            paragrafos: [`O(a) professor(a) <strong>${escaparHtml(c.professor_nome)}</strong> enviou ${qtd} que ${c.total === 1 ? 'ainda não foi lida' : 'ainda não foram lidas'}.`],
             destaque: `<p style="margin:0;font-size:14px;color:#2d3748;">“${escaparHtml(resumo(c.ultimo_texto))}”</p>`,
             botao: { texto: 'Abrir conversa', url: link },
-            rodape: 'Aviso enviado porque a mensagem está sem leitura há alguns minutos.'
+            rodape: 'Aviso enviado porque há mensagem sem leitura há alguns minutos.'
         })
     };
 }

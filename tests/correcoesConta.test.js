@@ -227,7 +227,7 @@ test('E22: conta nova, aluno e vínculo na mesma transação (se o vínculo falh
     const boasVindas = emails.at(-1);
     assert.equal(boasVindas.to, 'rui@exemplo.com');
     assert.match(boasVindas.html, /Bem-vindo ao Portaria Inteligente/);
-    assert.match(boasVindas.html, /No primeiro acesso você vai criar sua senha/);
+    assert.match(boasVindas.html, /No primeiro acesso você vai receber um código de 6 números neste e-mail e criar a sua própria senha/);
     assert.match(boasVindas.html, /href="https:\/\/portaria\.exemplo\.com\/login\.html"/);
     assert.match(boasVindas.text, /Entre em: https:\/\/portaria\.exemplo\.com\/login\.html/);
     assert.doesNotMatch(boasVindas.html + boasVindas.text, /Controle de Saídas|Recomendamos alterar/);

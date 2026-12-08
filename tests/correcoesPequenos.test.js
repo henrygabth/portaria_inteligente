@@ -547,7 +547,7 @@ test('E35: sem a rota morta app.get("/") (o "/" continua abrindo o index.html) e
     } finally { http.close(); }
     const rotas = ler('api/usuariosRotas.js');
     assert.doesNotMatch(rotas, /self-service|2ª etapa do login \(secretaria\/admin\)/);
-    assert.match(rotas, /2ª etapa do login \(responsável, secretaria, admin e portaria; muda com DOIS_FATORES_PAPEIS\)/);
+    assert.match(rotas, /2ª etapa do login \(responsável, professor, secretaria, admin e portaria; muda com DOIS_FATORES_PAPEIS\)/);
 });
 
 test('E25: login também limitado por e-mail somando todos os IPs (30 a cada 15 min), sem perder os limites antigos', async () => {

@@ -43,12 +43,15 @@ function montarEmailNegativa({ nomeAluno, nomeResponsavel, motivo, quem }) {
     const acao = cancelada ? 'cancelada pela secretaria' : 'recusada pela secretaria';
     return {
         subject: `Solicitação de saída ${cancelada ? 'cancelada' : 'recusada'} - ${nomeAluno}`,
-        text: `Olá ${nomeResponsavel}, a solicitação de saída de ${nomeAluno} foi ${acao}. Motivo: ${motivo}`,
+        text: `Olá ${nomeResponsavel}, a solicitação de saída de ${nomeAluno} foi ${acao}. Motivo: ${motivo}. ${cancelada ? 'A saída não vai acontecer.' : 'Se precisar, faça uma nova solicitação ou fale com a secretaria pelo chat do sistema.'}`,
         html: montarEmailHtml({
             titulo: `Solicitação de saída ${cancelada ? 'cancelada' : 'recusada'}`,
             saudacao: `Olá, <strong>${escaparHtml(nomeResponsavel)}</strong>.`,
-            paragrafos: [`A solicitação de saída de <strong>${escaparHtml(nomeAluno)}</strong> foi ${acao}.`],
+            paragrafos: [`A solicitação de saída de <strong>${escaparHtml(nomeAluno)}</strong> foi ${acao}.`,
+                cancelada ? 'A saída não vai acontecer. Em caso de dúvida, fale com a secretaria pelo chat do sistema.'
+                    : 'Se precisar, faça uma nova solicitação ou fale com a secretaria pelo chat do sistema.'],
             destaque: `<p style="margin: 0; color: #2d3748; font-size: 13px;"><strong>Motivo:</strong> ${escaparHtml(motivo)}</p>`,
+            botao: /^https:\/\//.test(process.env.BASE_URL || '') ? { texto: 'Abrir o Portaria Inteligente', url: `${String(process.env.BASE_URL).replace(/\/+$/, '')}/home.html?tela=tela-historico` } : undefined,
             cor: 'vermelho'
         })
     };

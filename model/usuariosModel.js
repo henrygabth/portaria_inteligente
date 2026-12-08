@@ -26,10 +26,15 @@ const usuariosModel = {
 
     buscarContaPorId: async (id) => {
         const [rows] = await db.query(
-            'SELECT id_usuario, nome, cpf, email, telefone, tipo_usuario FROM usuarios WHERE id_usuario = ?',
+            'SELECT id_usuario, nome, cpf, email, telefone, tipo_usuario, dois_fatores_desligado FROM usuarios WHERE id_usuario = ?',
             [id]
         );
         return rows[0] || null;
+    },
+
+    // Responsável liga ou desliga o código por e-mail no login da própria conta.
+    definirDoisFatores: async (id, desligado) => {
+        await db.query('UPDATE usuarios SET dois_fatores_desligado = ? WHERE id_usuario = ?', [desligado ? 1 : 0, id]);
     },
 
     // Usado para conferir a senha atual antes de permitir a troca (atualizarConta)

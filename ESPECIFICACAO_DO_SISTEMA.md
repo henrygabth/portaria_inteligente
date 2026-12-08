@@ -155,6 +155,7 @@ A portaria **não decide nada**: só executa o que a secretaria aprovou.
   - e-mail (válido e único; se já for de outra conta, 409);
   - telefone (até 20 caracteres).
 - **Trocar a senha:** exige a senha atual e segue as regras de senha (seção 9.3). A troca derruba as outras sessões; a aba atual recebe um token novo.
+- **Código por e-mail ao entrar:** o responsável pode desligar ou ligar o código do login (seção 9.2). Desligar pede a senha atual e avisa por e-mail.
 - **Notificações no celular:**
   - ligar, desligar ou enviar um teste;
   - mostra o estado real: "Ligados" se o aparelho está inscrito.
@@ -406,7 +407,7 @@ A foto é enviada depois de criar a conta. Se falhar, a conta fica criada e a te
 - **Sem duplicação:** um comunicado por pedido, professor e tipo; os que falharem são refeitos a cada 5 min.
 
 ### 7.4 Login do professor
-O professor **não** usa o código por e-mail: o login em duas etapas vale só para os papéis da seção 9.2.
+O professor também entra com senha e código por e-mail, como os outros perfis (seção 9.2).
 
 ---
 
@@ -436,7 +437,8 @@ O professor **não** usa o código por e-mail: o login em duas etapas vale só p
 - **Perfil desativado:** 403 em qualquer rota, mesmo com token válido.
 
 ### 9.2 Login em duas etapas (código por e-mail)
-- **Vale para:** responsável (`PAI`), secretaria, admin e portaria.
+- **Vale para:** todos os perfis: responsável (`PAI`), professor, secretaria, admin e portaria.
+- **Opção do responsável:** só o responsável pode desligar o código, em **Minha Conta** (cartão "Código por e-mail ao entrar"). Desligar exige a senha atual; ligar de novo, não. A mudança gera e-mail para a própria pessoa e registro na auditoria (`CODIGO_LOGIN_DESLIGADO` / `CODIGO_LOGIN_LIGADO`). Para professor, secretaria, portaria e admin o código é obrigatório (403 se tentarem desligar). A escolha fica na coluna `usuarios.dois_fatores_desligado`.
 - **Configuração:** `DOIS_FATORES_PAPEIS` no `.env` muda a lista; `DOIS_FATORES=desligado` desativa.
 - **Fluxo:**
   - senha certa → código de **6 números** por e-mail;
@@ -652,7 +654,7 @@ O professor **não** usa o código por e-mail: o login em duas etapas vale só p
    - coluna RM na planilha;
    - chat professor ⇄ secretaria, incluindo os SQLs de `model/chatProfessoresModel.js`, que ainda não rodaram em um MySQL de verdade;
    - "Não é este aluno" devolvendo o pedido para PENDENTE;
-   - código por e-mail para o responsável;
+   - código por e-mail para o responsável e para o professor;
    - ativação das notificações pelo convite do login.
 9. **Consistência dos menus:** a lista `MENUS` em `public/js/general/layout.js` deve bater com as sidebars de `secretaria.html`, `portaria.html`, `home.html` e `professor.html`.
 10. **Versões `?v=`:** todo JS e CSS alterado precisa ter a versão aumentada em **todas** as páginas que o carregam, senão o celular continua com o arquivo velho em cache.

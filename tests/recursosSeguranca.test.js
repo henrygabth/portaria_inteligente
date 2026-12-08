@@ -401,6 +401,52 @@ test('2 etapas: a portaria também recebe o código por e-mail', async () => {
     assert.equal(r.corpo.token, undefined);
 });
 
+test('2 etapas: o professor também recebe o código por e-mail e entra no painel dele', async () => {
+    contas['prof@escola.test'] = { id_usuario: 11, nome: 'Carla Souza', email: 'prof@escola.test', tipo_usuario: 'PROFESSOR', senha: '$2b$h:Senha1234', status: '1', token_versao: 0, primeiro_acesso: 0, termos_versao: '2026-11' };
+    const r = await chamar(ctlU.login, { email: 'prof@escola.test', senha: 'Senha1234' });
+    assert.equal(r.corpo.doisFatores, true);
+    assert.equal(r.corpo.token, undefined);
+    const entrou = await chamar(ctlU.confirmarCodigo, { desafio: r.corpo.desafio, codigo: codigos.at(-1).codigo });
+    assert.ok(entrou.corpo.token);
+    assert.equal(entrou.corpo.redirecionarPara, 'professor.html');
+});
+
+test('2 etapas: só o responsável pode desligar o código, com a senha; o login passa a pedir só a senha', async () => {
+    usuarios.definirDoisFatores = async (id, desligado) => { Object.values(contas).find(c => c.id_usuario === id).dois_fatores_desligado = desligado ? 1 : 0; };
+    const pai = { id_usuario: 5, tipo_usuario: 'PAI' };
+    // a tela da conta mostra a opção só para o responsável
+    let r = await chamar(ctlU.getConta, {}, pai);
+    assert.deepEqual(r.corpo.codigo_login, { pode_escolher: true, ligado: true });
+    assert.equal(r.corpo.dois_fatores_desligado, undefined);
+    r = await chamar(ctlU.getConta, {}, { id_usuario: 11, tipo_usuario: 'PROFESSOR' });
+    assert.deepEqual(r.corpo.codigo_login, { pode_escolher: false, ligado: true });
+    // professor e secretaria não podem desligar
+    assert.equal((await chamar(ctlU.alterarCodigoLogin, { ligado: false, senhaAtual: 'Senha1234' }, { id_usuario: 11, tipo_usuario: 'PROFESSOR' })).codigo, 403);
+    assert.equal((await chamar(ctlU.alterarCodigoLogin, { ligado: false, senhaAtual: 'Senha1234' }, { id_usuario: 2, tipo_usuario: 'SECRETARIA' })).codigo, 403);
+    // desligar exige a senha certa
+    assert.equal((await chamar(ctlU.alterarCodigoLogin, { ligado: false }, pai)).codigo, 400);
+    assert.equal((await chamar(ctlU.alterarCodigoLogin, { ligado: false, senhaAtual: 'errada123' }, pai)).codigo, 400);
+    r = await chamar(ctlU.alterarCodigoLogin, { ligado: false, senhaAtual: 'Senha1234' }, pai);
+    assert.equal(r.codigo, 200);
+    assert.deepEqual(r.corpo.codigo_login, { pode_escolher: true, ligado: false });
+    await esperar();
+    assert.match(emails.at(-1).subject, /Código por e-mail desligado/);
+    assert.equal(emails.at(-1).to, 'pai@familia.test');
+    // agora o login do responsável entra só com a senha
+    const direto = await chamar(ctlU.login, { email: 'pai@familia.test', senha: 'Senha1234' });
+    assert.equal(direto.corpo.doisFatores, undefined);
+    assert.ok(direto.corpo.token);
+    // ligar de novo não pede senha e volta a pedir o código
+    r = await chamar(ctlU.alterarCodigoLogin, { ligado: true }, pai);
+    assert.equal(r.codigo, 200);
+    const comCodigo = await chamar(ctlU.login, { email: 'pai@familia.test', senha: 'Senha1234' });
+    assert.equal(comCodigo.corpo.doisFatores, true);
+    // a tela tem o cartão e a rota existe
+    assert.match(ler('public/js/general/privacidade.js'), /codigo-login/);
+    assert.match(ler('api/usuariosRotas.js'), /'\/conta\/codigo-login', auth/);
+    assert.match(ler('utils/migrar.js'), /garantirColuna\('usuarios', 'dois_fatores_desligado'/);
+});
+
 test('manter acordado: visita /api/saude no Render e pode ser desligado', async () => {
     const { iniciarManterAcordado } = require(path.join(raiz, 'utils/manterAcordado.js'));
     const antes = { ...process.env };

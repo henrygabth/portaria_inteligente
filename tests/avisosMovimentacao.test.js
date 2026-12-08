@@ -44,8 +44,7 @@ test('saída é enviada a responsáveis, secretaria, portaria e professor', asyn
     assert.equal(enviados.length, 4);
     assert(enviados.every(e => /Saída registrada - Ana/.test(e.subject)));
     assert.equal(acoes.filter(a => a[0] === 'concluir').length, 4);
-    // cada grupo recebe a frase de contexto própria
-    const textos = montagens.map(m => m.paragrafos.at(-1));
+    const textos = montagens.map(m => m.rodape); // cada grupo recebe o rodapé próprio
     assert.equal(new Set(textos).size, 4);
     assert(textos.some(t => /professor/i.test(t)));
 });
@@ -99,4 +98,18 @@ test('controller usa a fila para saída e retorno; banco aceita os novos tipos',
         'database/migration_professores_up.sql', 'database/migration_alertas_email_saida_retorno_up.sql']) {
         assert.match(ler(arq), /ENUM\('SAIDA','RETORNO','ATRASADO','NAO_RETORNOU','CHEGOU_ATRASADO'\)/, arq);
     }
+});
+
+test('e-mails de alerta: texto direto, sem frases internas, e o que fazer só quando há atraso', () => {
+    const p = { nome_aluno: 'Ana', turma: '1º DS', hora_saida_real: new Date(), hora_prevista_retorno: new Date(), hora_retorno_real: new Date() };
+    for (const tipo of ['SAIDA', 'CASA', 'RETORNO', 'ATRASADO', 'NAO_RETORNOU', 'CHEGOU_ATRASADO']) {
+        for (const grupo of ['RESPONSAVEL', 'SECRETARIA', 'PORTARIA', 'PROFESSOR']) {
+            const m = alertas.mensagem(tipo, p, grupo);
+            assert.doesNotMatch(m.html + m.text, /Fluxo operacional|protocolo interno|Comunicado automático|não substitui o procedimento|grupos responsáveis/, `${tipo} ${grupo}`);
+            assert.equal(/O que fazer/.test(m.text), ['ATRASADO', 'NAO_RETORNOU'].includes(tipo), `${tipo} ${grupo}`);
+        }
+    }
+    assert.match(alertas.mensagem('ATRASADO', p, 'RESPONSAVEL').text, /avise a secretaria/);
+    assert.match(alertas.mensagem('ATRASADO', p, 'PORTARIA').text, /registre o retorno/);
+    assert.match(alertas.mensagem('NAO_RETORNOU', p, 'SECRETARIA').text, /Entre em contato com o responsável/);
 });
