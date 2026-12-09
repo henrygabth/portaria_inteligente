@@ -111,6 +111,25 @@ async function criarTabelaSePreciso(nome, sqlComFk, sqlSemFk) {
     }
 }
 
+// Banco novo e vazio (ex.: primeiro deploy no Render): cria as tabelas base do database/schema.sql
+// (usuarios, turmas, alunos, pedidos_saida, historico_pedidos...). Sem isso as etapas abaixo, que só
+// acrescentam tabelas e colunas novas, não tinham onde se apoiar e o sistema subia sem as tabelas
+// principais. Só roda quando a tabela "usuarios" não existe; com CREATE TABLE IF NOT EXISTS não mexe
+// em nada que já exista. As linhas CREATE DATABASE/USE do arquivo são ignoradas: vale o banco do .env.
+async function criarEstruturaBase() {
+    if (await tabelaExiste('usuarios')) return;
+    const fs = require('fs');
+    const path = require('path');
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'database', 'schema.sql'), 'utf8')
+        .split(/\r?\n/).map(l => l.replace(/--.*$/, '')).join('\n');
+    const comandos = sql.split(';').map(c => c.trim()).filter(c => c && !/^(CREATE\s+DATABASE|USE)\b/i.test(c));
+    console.log('[migrar] Banco vazio: criando as tabelas base (database/schema.sql).');
+    for (const comando of comandos) {
+        const nome = (/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)/i.exec(comando) || [])[1] || comando.slice(0, 40);
+        await etapa(`schema.sql: ${nome}`, () => db.query(comando));
+    }
+}
+
 async function migrar() {
     falhas = [];
     // Sem conexão com o banco não adianta tentar etapa por etapa: registra uma vez e sai.
@@ -120,6 +139,7 @@ async function migrar() {
         console.error('[migrar] Erro ao conferir a estrutura do banco:', err.message);
         return ['conexão com o banco'];
     }
+    await etapa('tabelas base (schema.sql)', criarEstruturaBase);
     try {
         // --- tabelas ---------------------------------------------------------
         await criarTabelaSePreciso('responsaveis_alunos',

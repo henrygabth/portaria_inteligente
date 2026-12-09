@@ -142,7 +142,7 @@ test('D10: nenhum arquivo do projeto tem o nome real (conteúdo e nome de arquiv
     // O campo do motivo da recusa (que tinha as mesmas letras por acaso) continua ligado à tela.
     assert.match(ler('public/secretaria.html'), /<textarea id="motivoRecusa"/);
     assert.equal((ler('public/js/general/secretaria.js').match(/getElementById\('motivoRecusa'\)/g) || []).length, 2);
-    assert.match(ler('public/secretaria.html'), /secretaria\.js\?v=261206\.1"/);
+    assert.match(ler('public/secretaria.html'), /secretaria\.js\?v=261209\.1"/);
 });
 
 // ------------------------------------------------------------------ D11

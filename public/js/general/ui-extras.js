@@ -33,8 +33,9 @@
         return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
     }
 
+    // RM da escola: pode ter letras, ponto, barra e traço (ex.: T001, 2026/15), como aceita o servidor.
     function formatarRM(v) {
-        return apenasDigitos(v).slice(0, 10);
+        return String(v ?? '').replace(/[^A-Za-z0-9./-]/g, '').slice(0, 50);
     }
 
     const MASCARAS = { cpf: formatarCPF, telefone: formatarTelefone, cep: formatarCEP, rm: formatarRM };
@@ -65,7 +66,7 @@
 
         // type="number" não aceita formatação; passa a texto só com teclado numérico.
         if (input.type === 'number') input.type = 'text';
-        input.setAttribute('inputmode', 'numeric');
+        input.setAttribute('inputmode', tipo === 'rm' ? 'text' : 'numeric');
         if (tipo === 'cpf') { input.maxLength = 14; input.placeholder = input.placeholder || '000.000.000-00'; input.autocomplete = 'off'; }
         if (tipo === 'telefone') { input.maxLength = 15; input.placeholder = input.placeholder || '(00) 00000-0000'; input.setAttribute('inputmode', 'tel'); }
         if (tipo === 'cep') input.maxLength = 9;

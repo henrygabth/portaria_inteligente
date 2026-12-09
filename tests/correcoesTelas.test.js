@@ -57,7 +57,7 @@ test('E7/D3: na portaria, saída de dia anterior aparece à parte ("Aberto desde
     assert.match(ler('public/js/general/relatorio.js'), /\$\('agAntigos'\)\.style\.display = a\.abertosAntigos > 0/);
     assert.match(ler('public/secretaria.html'), /id="agAntigos" style="display: none;/);
     assert.deepEqual(versoes('js/general/relatorio.js'), [['secretaria.html', '2']]);
-    assert.deepEqual(versoes('js/general/portaria.js'), [['portaria.html', '13']]);
+    assert.deepEqual(versoes('js/general/portaria.js'), [['portaria.html', '14']]);
 });
 
 test('E8: o histórico da portaria carrega só ao abrir a aba (ou trocar o período), com data e limite', () => {

@@ -906,6 +906,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const recarregar = () => { clearTimeout(espera); espera = setTimeout(() => { carregarPendentes(); carregarHistoricoSecretaria(); }, 300); };
         PITempoReal.on('pedido', recarregar);
         PITempoReal.on('reconectado', recarregar);
+        // Aviso na tela (com som) quando chega uma solicitação nova, em qualquer tela do painel.
+        PITempoReal.on('pedido', d => {
+            if (d?.status !== 'PENDENTE' || !window.PINotif) return;
+            PINotif.avisar({
+                titulo: 'Nova solicitação de saída',
+                texto: `${d.nome_aluno || 'Um aluno'}${d.recorrente ? ' (horário fixo)' : ''}: aguardando a sua análise.`,
+                tag: `pedido-${d.pedido_id}`,
+                aoClicar: () => mostrarTela('tela-solicitacoes')
+            });
+        });
     }
 });
 // Campo de foto 3x4 da tela Vincular Responsável: recorta e mostra a prévia ao escolher o arquivo.

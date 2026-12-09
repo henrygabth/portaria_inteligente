@@ -84,7 +84,20 @@ module.exports = {
             auditar(req, 'USUARIO_CRIADO', { alvo_tipo: 'USUARIO', alvo_id: resultado.insertId, descricao: `Cadastrou o professor ${nome.trim()} (${ids.length} turma${ids.length > 1 ? 's' : ''})` });
             try { await professores.sincronizarPedidosDoDia(ids); }
             catch (e) { console.error('[professores] Falha ao sincronizar comunicados do dia:', e.message); }
-            res.status(201).json({ mensagem: 'Professor cadastrado e vinculado às turmas.', id_usuario: resultado.insertId });
+            // Convite por e-mail com a senha inicial, igual aos outros logins da equipe.
+            const emailProf = String(email).trim().toLowerCase();
+            // Falha no e-mail nunca desfaz o cadastro (já gravado): a tela mostra a senha para entregar.
+            let emailEnviado = false;
+            try {
+                const { enviarConvite } = require('../utils/convite');
+                emailEnviado = await enviarConvite({ nome: nome.trim(), email: emailProf, tipo: 'PROFESSOR', senha, quem: req.usuario?.nome });
+            } catch (e) { console.error('[professores] Falha ao enviar o convite:', e.message); }
+            res.status(201).json({
+                mensagem: emailEnviado
+                    ? `Professor cadastrado e vinculado às turmas. O convite foi enviado para ${emailProf}.`
+                    : 'Professor cadastrado e vinculado às turmas, mas o e-mail do convite não foi enviado. Entregue a senha inicial ao professor.',
+                id_usuario: resultado.insertId, email_enviado: emailEnviado
+            });
         } catch (err) { await conn.rollback(); tratarErro(res, err); }
         finally { conn.release(); }
     },

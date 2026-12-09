@@ -19,7 +19,7 @@ async function cadastrar(aluno_id, nome_aluno, turma_id, solicitante_id, hora_pr
 
     await historico.registrar(pedido_id, solicitante_id, null, 'PENDENTE', recorrente_id ? 'Solicitação gerada automaticamente (pedido recorrente)' : (tipo === 'CASA' ? 'Solicitação de liberação para ir para casa criada pelo responsável' : 'Solicitação criada pelo responsável'));
 
-    try { tempoReal.publicarParaPapeis(['SECRETARIA', 'ADMIN'], 'pedido', { pedido_id, status: 'PENDENTE' }); }
+    try { tempoReal.publicarParaPapeis(['SECRETARIA', 'ADMIN'], 'pedido', { pedido_id, status: 'PENDENTE', nome_aluno, recorrente: !!recorrente_id }); }
     catch (err) { console.error('[tempo-real] Falha ao avisar a secretaria:', err.message); }
     require('../utils/avisosPush').avisarNovoPedido(pedido_id, nome_aluno);
     return pedido_id;
@@ -42,8 +42,9 @@ async function avisarTelas(pedido_id, status, tipoAviso) {
     try {
         const professores = require('./professoresModel');
         if (tipoAviso && professores.notificarProfessoresDoPedido) await professores.notificarProfessoresDoPedido(pedido_id, { tipo: tipoAviso });
-        const [rows] = await db.query('SELECT solicitante_id FROM pedidos_saida WHERE pedidos_saida_id = ?', [pedido_id]);
-        const dados = { pedido_id: Number(pedido_id), status };
+        const [rows] = await db.query('SELECT solicitante_id, nome_aluno FROM pedidos_saida WHERE pedidos_saida_id = ?', [pedido_id]);
+        // nome_aluno: as telas mostram o aviso "Saída autorizada: <aluno>" sem outra consulta.
+        const dados = { pedido_id: Number(pedido_id), status, nome_aluno: rows[0]?.nome_aluno || '' };
         if (rows[0]?.solicitante_id) tempoReal.publicarParaUsuario(rows[0].solicitante_id, 'pedido', dados);
         tempoReal.publicarParaPapeis(['SECRETARIA', 'ADMIN', 'PORTARIA', 'PORTEIRO'], 'pedido', dados);
     } catch (err) {

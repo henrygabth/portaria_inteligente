@@ -163,3 +163,13 @@ test('rotas: professor só usa a própria conversa; secretaria vê todos', () =>
     assert.match(ler('public/professor.html'), /id="tela-chat"/);
     assert.match(ler('public/secretaria.html'), /id="tela-chat-professores"/);
 });
+
+test('campo RM da tela aceita letras (ex.: T001), como o servidor', () => {
+    const js = ler('public/js/general/ui-extras.js');
+    const corpo = js.slice(js.indexOf('function formatarRM'), js.indexOf('const MASCARAS'));
+    const formatarRM = new Function('return ' + corpo.trim())();
+    assert.equal(formatarRM('T001'), 'T001');
+    assert.equal(formatarRM('2026/15-a'), '2026/15-a');
+    assert.equal(formatarRM('12 34<'), '1234');
+    assert.match(js, /tipo === 'rm' \? 'text' : 'numeric'/);
+});

@@ -18,15 +18,19 @@ function cabecalhosSeguranca(req, res, next) {
     // <base> trocado, envio de formulário para fora e a página dentro de iframe.
     // VLibras (tradução para Libras do Governo Federal) só é carregado quando a pessoa liga
     // no menu de acessibilidade; ele usa WebGL/WebAssembly, por isso o 'unsafe-eval' e os workers.
+    // Desde 2026 o endereço do VLibras redireciona para a cópia em cdn.jsdelivr.net (imagens, fontes
+    // e o avatar 3D vêm de lá) e o intérprete abre num quadro (iframe) de vlibras.gov.br.
     const VLIBRAS = 'https://vlibras.gov.br https://*.vlibras.gov.br';
+    const VLIBRAS_CDN = 'https://cdn.jsdelivr.net';
     res.setHeader('Content-Security-Policy', [
         "default-src 'self'",
         `script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net ${VLIBRAS}`,
         `style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com ${VLIBRAS}`,
-        `font-src 'self' data: https://cdnjs.cloudflare.com https://fonts.gstatic.com ${VLIBRAS}`,
-        `img-src 'self' data: blob: ${VLIBRAS}`,
-        `connect-src 'self' ${VLIBRAS}`,
-        `media-src 'self' blob: ${VLIBRAS}`,
+        `font-src 'self' data: https://cdnjs.cloudflare.com https://fonts.gstatic.com ${VLIBRAS} ${VLIBRAS_CDN}`,
+        `img-src 'self' data: blob: ${VLIBRAS} ${VLIBRAS_CDN}`,
+        `connect-src 'self' ${VLIBRAS} ${VLIBRAS_CDN}`,
+        `media-src 'self' blob: ${VLIBRAS} ${VLIBRAS_CDN}`,
+        `frame-src 'self' ${VLIBRAS}`,
         "worker-src 'self' blob:",
         "manifest-src 'self'",
         "object-src 'none'",

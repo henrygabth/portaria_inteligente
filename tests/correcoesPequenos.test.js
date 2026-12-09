@@ -186,7 +186,7 @@ test('E18: "Ver alertas" mostra também a linha do tempo do pedido (quem criou, 
     assert.equal(ctx.rotuloLinhaDoTempo({ status_anterior: 'APROVADA', status_novo: 'PENDENTE' }), 'Voltou para a secretaria conferir');
     assert.equal(ctx.rotuloLinhaDoTempo({ status_anterior: 'APROVADA', status_novo: 'CONCLUIDA' }), 'Liberado para ir para casa');
     assert.equal(ctx.rotuloLinhaDoTempo({ status_anterior: 'EM_SAIDA', status_novo: 'CONCLUIDA' }), 'Retorno registrado');
-    assert.match(ler('public/secretaria.html'), /secretaria\.js\?v=261206\.1"/);
+    assert.match(ler('public/secretaria.html'), /secretaria\.js\?v=261209\.1"/);
 });
 
 test('E18: a linha do tempo do servidor traz o nome e o perfil de quem fez cada mudança', async () => {

@@ -217,7 +217,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         botao.disabled = true;
         try {
             const data = await apiAdm('/api/professores', { method: 'POST', body: JSON.stringify(payload) });
-            mensagem(`${data.mensagem} Senha inicial: ${payload.senha}`, 'ok');
+            mensagem(data.email_enviado ? data.mensagem : `${data.mensagem} Senha inicial: ${payload.senha}`, data.email_enviado ? 'ok' : 'erro');
             e.target.reset();
             document.getElementById('senhaProf').type = 'password';
             montarSeletor(document.getElementById('seletorNovo'), []);

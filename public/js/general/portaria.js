@@ -509,5 +509,15 @@ document.addEventListener('DOMContentLoaded', () => {
         const recarregar = () => { clearTimeout(espera); espera = setTimeout(() => { carregarSaidas(); carregarEmSaida(); }, 300); };
         PITempoReal.on('pedido', recarregar);
         PITempoReal.on('reconectado', recarregar);
+        // Aviso na tela (com som) quando a secretaria autoriza uma saída.
+        PITempoReal.on('pedido', d => {
+            if (d?.status !== 'APROVADA' || !window.PINotif) return;
+            PINotif.avisar({
+                titulo: 'Saída autorizada',
+                texto: `${d.nome_aluno || 'Um aluno'}: confira a foto e registre a saída.`,
+                tag: `pedido-${d.pedido_id}`,
+                aoClicar: () => mostrarTela('tela-saidas')
+            });
+        });
     }
 });
