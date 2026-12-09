@@ -2,8 +2,8 @@
 // - /api NUNCA vai para o cache (pedidos, liberações e mensagens são sempre ao vivo).
 // - Páginas: rede primeiro; sem internet, mostra a última versão salva ou offline.html.
 // - CSS, JS e imagens: entrega o que está salvo e atualiza em segundo plano.
-const VERSAO = 'pi-v5';
-const ESSENCIAIS = ['/offline.html', '/css/acessibilidade.css?v=3', '/js/general/acessibilidade.js?v=1',
+const VERSAO = 'pi-v6';
+const ESSENCIAIS = ['/offline.html', '/css/acessibilidade.css?v=4', '/js/general/acessibilidade.js?v=2',
     '/img/icones/icone-192.png', '/img/logo_pi.png', '/manifest.webmanifest'];
 
 self.addEventListener('install', e => {

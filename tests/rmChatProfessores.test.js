@@ -173,3 +173,12 @@ test('campo RM da tela aceita letras (ex.: T001), como o servidor', () => {
     assert.equal(formatarRM('12 34<'), '1234');
     assert.match(js, /tipo === 'rm' \? 'text' : 'numeric'/);
 });
+
+test('guia de leitura não trava a página: a faixa não usa a classe que vai no <html>', () => {
+    const css = ler('public/css/acessibilidade.css');
+    const js = ler('public/js/general/acessibilidade.js');
+    // "a11y-guia" é posta no <html>; se a regra da faixa usasse esse nome, a página inteira ficaria sem cliques.
+    assert.doesNotMatch(css, /\.a11y-guia\s*[{,]/);
+    assert.match(css, /\.a11y-guia-faixa\s*\{[^}]*pointer-events:\s*none/);
+    assert.match(js, /className = 'a11y-guia-faixa'/);
+});

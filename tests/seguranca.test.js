@@ -214,3 +214,22 @@ test('fila de e-mail: novos primeiro, espera crescente e descarte de falha perma
     assert.match(a, /CONCORRENCIA/);
     assert.match(a, /Promise\.all/);
 });
+
+test('limitador do login: entrar certo não gasta tentativa; errar continua contando', () => {
+    const { EventEmitter } = require('node:events');
+    const seg = require(path.join(raiz, 'utils/seguranca'));
+    seg.zerarLimites();
+    const lim = seg.limitar({ nome: 'tl', max: 3, janelaMs: 60000, chave: r => r.body.email, naoContarSucesso: true });
+    const tentar = (status) => {
+        const res = novoRes(); const ev = new EventEmitter(); res.on = ev.on.bind(ev); let passou = false;
+        lim({ ip: '1.1.1.1', body: { email: 'a@b.c' } }, res, () => { passou = true; });
+        if (passou) { res.statusCode = status; ev.emit('finish'); }
+        return passou ? status : res.codigo;
+    };
+    for (let i = 0; i < 10; i++) assert.equal(tentar(200), 200, `login certo nº ${i + 1}`);
+    assert.equal(tentar(401), 401); assert.equal(tentar(401), 401); assert.equal(tentar(401), 401);
+    assert.equal(tentar(200), 429, 'depois de 3 erros fica bloqueado, mesmo com a senha certa');
+    const rotas = ler('api/usuariosRotas.js');
+    for (const n of ['login-ip', 'login-email', 'login-email-total', 'login-codigo'])
+        assert.match(rotas, new RegExp(`nome: '${n}'[^)]*naoContarSucesso: true`), n);
+});

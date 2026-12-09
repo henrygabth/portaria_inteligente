@@ -67,7 +67,9 @@ if (faxina.unref) faxina.unref();
  *        (sem valor na chave, esse limitador não se aplica)
  * @param {string} [op.mensagem]
  */
-function limitar({ nome, max, janelaMs, chave, porIp = true, mensagem }) {
+// naoContarSucesso: a tentativa só fica contada se a resposta for de erro (4xx/5xx).
+// Assim, quem entra certo várias vezes (ou a escola inteira no mesmo Wi-Fi) não é bloqueado.
+function limitar({ nome, max, janelaMs, chave, porIp = true, mensagem, naoContarSucesso = false }) {
     return (req, res, next) => {
         const extra = chave ? String(chave(req) || '').toLowerCase().slice(0, 150) : '';
         if (!porIp && !extra) return next();
@@ -76,6 +78,10 @@ function limitar({ nome, max, janelaMs, chave, porIp = true, mensagem }) {
         let b = baldes.get(id);
         if (!b || b.expira <= agora) { b = { contagem: 0, expira: agora + janelaMs }; baldes.set(id, b); }
         b.contagem++;
+        if (naoContarSucesso && typeof res.on === 'function') {
+            const balde = b;
+            res.on('finish', () => { if (res.statusCode < 400 && balde.contagem > 0) balde.contagem--; });
+        }
         if (b.contagem > max) {
             const segundos = Math.ceil((b.expira - agora) / 1000);
             res.setHeader('Retry-After', String(segundos));

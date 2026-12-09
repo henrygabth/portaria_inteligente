@@ -81,7 +81,9 @@ test('E13: cada JS/CSS tem versão e a mesma versão em todas as páginas (inclu
         for (const [p, v] of lista) assert.ok(v, `${p} carrega ${arquivo} sem ?v=`);
         assert.equal(new Set(lista.map(([, v]) => v)).size, 1, `${arquivo} com versões diferentes: ${JSON.stringify(lista)}`);
     }
-    for (const arquivo of ['js/general/acessibilidade.js', 'js/general/dialogo.js']) {
+    // acessibilidade.js foi para v=2 em 09/12 (guia de leitura que travava os cliques).
+    assert.deepEqual([...new Set(mapa.get('js/general/acessibilidade.js').values())], ['2']);
+    for (const arquivo of ['js/general/dialogo.js']) {
         assert.equal(mapa.get(arquivo).size, paginas().length, `${arquivo} em todas as páginas`);
         assert.deepEqual([...new Set(mapa.get(arquivo).values())], ['1'], arquivo);
     }
@@ -95,7 +97,7 @@ test('E13: cada JS/CSS tem versão e a mesma versão em todas as páginas (inclu
         assert.ok(consulta, `${url} sem versão no sw.js`);
         assert.equal(consulta, `v=${[...mapa.get(arquivo).values()][0]}`, url);
     }
-    assert.match(sw, /const VERSAO = 'pi-v5';/);
+    assert.match(sw, /const VERSAO = 'pi-v6';/);
 });
 
 // Carrega um JS de tela num contexto isolado, com navegador simulado (sem DOM de verdade).

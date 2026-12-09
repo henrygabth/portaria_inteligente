@@ -88,7 +88,7 @@
     function guiaLeitura(ligar) {
         if (!document.body) return;
         if (ligar && !guia) {
-            guia = document.createElement('div'); guia.className = 'a11y-guia'; guia.setAttribute('aria-hidden', 'true');
+            guia = document.createElement('div'); guia.className = 'a11y-guia-faixa'; // nome diferente da classe 'a11y-guia' que vai no <html> guia.setAttribute('aria-hidden', 'true');
             document.body.appendChild(guia);
             document.addEventListener('mousemove', moverGuia, { passive: true });
         } else if (!ligar && guia) {

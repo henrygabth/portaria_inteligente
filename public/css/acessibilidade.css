@@ -43,7 +43,8 @@ html.a11y-cursor, html.a11y-cursor * {
 html.a11y-animacoes *, html.a11y-animacoes *::before, html.a11y-animacoes *::after {
     animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 html.a11y-animacoes #particles-js, html.a11y-animacoes canvas.particulas { display: none !important; }
-.a11y-guia { position: fixed; left: 0; right: 0; height: 44px; pointer-events: none; z-index: 2147483000;
+/* A faixa tem classe própria: "a11y-guia" fica no <html> e não pode receber estas regras (travava os cliques da página). */
+.a11y-guia-faixa { position: fixed; left: 0; right: 0; height: 44px; pointer-events: none; z-index: 2147483000;
     box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45); border-top: 2px solid #FFB000; border-bottom: 2px solid #FFB000; }
 
 /* foco sempre visível para quem usa teclado */
